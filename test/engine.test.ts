@@ -15,6 +15,60 @@ function fakeTime() {
   };
 }
 
+describe("Repetición A–B", () => {
+  it("solo vuelve a A tras acertar B y restablece el progreso y los errores", () => {
+    const time = fakeTime();
+    const engine = new PracticeEngine([n(60, 5), n(64, 6), n(67, 6.01)], {
+      now: time.now, leadInSec: 0, repeat: true,
+    });
+    const events: EngineEvent[] = [];
+    engine.subscribe((event) => events.push(event));
+    engine.start();
+    assert.equal(engine.getSnapshot().time, 5);
+    engine.noteOn(60);
+    time.advance(3000);
+    engine.update();
+    assert.equal(engine.getSnapshot().time, 6);
+    engine.noteOn(63);
+    engine.noteOn(64);
+    assert.equal(engine.getSnapshot().completedNotes, 1);
+    engine.noteOn(67);
+    assert.equal(engine.getSnapshot().progress, 1);
+    time.advance(500);
+    engine.update();
+    const next = engine.getSnapshot();
+    assert.equal(next.state, "waiting");
+    assert.equal(next.time, 5);
+    assert.equal(next.completedNotes, 0);
+    assert.equal(next.errors, 0);
+    assert.deepEqual(next.pendingMidis, [60]);
+    assert.equal(events.filter((event) => event.type === "loopRestarted").length, 1);
+    assert.equal(events.some((event) => event.type === "finished"), false);
+  });
+
+  it("pausa la repetición después de B y permite reiniciarla desde A con una sola nota", () => {
+    const time = fakeTime();
+    const engine = new PracticeEngine([n(60, 7)], { now: time.now, leadInSec: 0, repeat: true });
+    engine.start();
+    engine.noteOn(60);
+    time.advance(300);
+    engine.pause();
+    time.advance(5000);
+    engine.update();
+    assert.equal(engine.getSnapshot().state, "paused");
+    assert.equal(engine.getSnapshot().progress, 1);
+    engine.resume();
+    time.advance(210);
+    engine.update();
+    assert.equal(engine.getSnapshot().state, "waiting");
+    assert.equal(engine.getSnapshot().progress, 0);
+    engine.noteOn(60);
+    engine.reset();
+    assert.equal(engine.getSnapshot().state, "idle");
+    assert.equal(engine.getSnapshot().time, 7);
+  });
+});
+
 describe("groupNotes", () => {
   it("agrupa notas dentro de la tolerancia en un acorde", () => {
     const g = groupNotes([n(64, 1.01), n(60, 1.0), n(67, 1.02), n(72, 2.0)], 0.03);

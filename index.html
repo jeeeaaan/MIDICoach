@@ -130,6 +130,23 @@
       </p>
       <p id="adapt" class="adapt" hidden></p>
       <div id="tracks" class="tracks" role="group" aria-label="Pistas a practicar"></div>
+      <details id="practiceSection" class="practice-section" hidden>
+        <summary>Tramo A–B</summary>
+        <div class="group">
+          <label class="mode-control" for="practiceScope">Alcance</label>
+          <select id="practiceScope">
+            <option value="song">Canción completa</option>
+            <option value="section">Tocar el tramo una vez</option>
+            <option value="repeat">Repetir A–B</option>
+          </select>
+          <div id="practiceBounds" class="group" hidden>
+            <label class="mode-control" for="practiceStart">A · Desde</label>
+            <select id="practiceStart"></select>
+            <label class="mode-control" for="practiceEnd">B · Hasta</label>
+            <select id="practiceEnd"></select>
+          </div>
+        </div>
+      </details>
     </section>
 
     <main class="stage" id="stageView">
@@ -147,7 +164,52 @@
         </label>
         <button id="play" class="btn primary" type="button" title="Inicia, pausa o reanuda (barra espaciadora)" disabled>Iniciar</button>
         <button id="restart" class="btn ghost" type="button" title="Vuelve al inicio de la canción" disabled>Reiniciar</button>
+        <div id="fingeringControls" class="group" hidden>
+          <button id="editFingering" class="btn ghost" type="button" aria-controls="fingeringEditor" aria-expanded="false">Editar digitación</button>
+          <label class="mode-control"><input id="showFingering" type="checkbox" checked /> Mostrar digitación</label>
+        </div>
       </div>
+
+      <section id="fingeringEditor" class="fingering-editor" aria-label="Editar digitación" hidden>
+        <div class="group">
+          <label class="mode-control" for="fingeringNote">Nota</label>
+          <select id="fingeringNote"></select>
+          <label class="mode-control" for="fingeringHand">Mano</label>
+          <select id="fingeringHand">
+            <option value="right">Derecha</option>
+            <option value="left">Izquierda</option>
+          </select>
+          <label class="mode-control" for="fingeringFinger">Dedo</label>
+          <select id="fingeringFinger">
+            <option value="">Sin asignar</option>
+            <option value="1">1 · Pulgar</option>
+            <option value="2">2 · Índice</option>
+            <option value="3">3 · Medio</option>
+            <option value="4">4 · Anular</option>
+            <option value="5">5 · Meñique</option>
+          </select>
+          <button id="releaseFingering" class="btn ghost" type="button" hidden>Permitir sugerencia</button>
+        </div>
+        <p class="hint">Toca una nota descendente o selecciónala en la lista. Los cambios se guardan en este navegador.</p>
+        <div class="group fingering-generate">
+          <label class="mode-control" for="fingeringTrack">Pista</label>
+          <select id="fingeringTrack"></select>
+          <label class="mode-control" for="automaticHand">Mano para generar</label>
+          <select id="automaticHand">
+            <option value="right">Derecha</option>
+            <option value="left">Izquierda</option>
+          </select>
+          <label class="mode-control"><input id="fingeringFragment" type="checkbox" /> Solo un fragmento</label>
+          <div id="fingeringBounds" class="group" hidden>
+            <label class="mode-control" for="fingeringStart">Desde</label>
+            <select id="fingeringStart"></select>
+            <label class="mode-control" for="fingeringEnd">Hasta</label>
+            <select id="fingeringEnd"></select>
+          </div>
+          <button id="generateFingering" class="btn ghost" type="button">Generar digitación</button>
+        </div>
+        <p id="fingeringStatus" class="hint" role="status" hidden></p>
+      </section>
 
       <div class="progress-wrap" title="Porcentaje de notas completadas">
         <div
@@ -266,10 +328,16 @@
             <dd>En Practicar eligen qué partes vas a tocar; siempre debe quedar al menos una. En Escuchar se muestran y reproducen todas, y las casillas quedan deshabilitadas sin perder tu selección.</dd>
             <dt>Modo</dt>
             <dd>Practicar espera cada nota o acorde. Escuchar reproduce la canción completa sin esperar entradas. Cambiar de modo vuelve al inicio.</dd>
+            <dt>Digitación</dt>
+            <dd>En Practicar, abre Editar digitación, elige una nota, una mano y un dedo. Los números del 1 al 5 van del pulgar al meñique. Los números de la mano izquierda tienen fondo morado y los de la derecha, azul. Elige Sin asignar para borrar un número.</dd>
+            <dt>Digitación automática</dt>
+            <dd>En el editor, elige la pista y una mano. Generar digitación propone dedos para melodías y acordes tocables con esa mano. Si la pista alterna manos, activa Solo un fragmento, elige Desde y Hasta y genera cada tramo con la mano correspondiente. Las correcciones y los borrados manuales tienen prioridad. Usa Permitir sugerencia para volver a aceptar la digitación automática en una nota.</dd>
             <dt>Iniciar / Pausar / Reanudar</dt>
             <dd>Controla la práctica o la reproducción. También funciona la barra espaciadora.</dd>
             <dt>Reiniciar</dt>
             <dd>Vuelve al inicio. En Practicar también borra el progreso y los errores.</dd>
+            <dt>Tramo A–B</dt>
+            <dd>En Practicar, abre Tramo A–B debajo de las pistas. Selecciona Tocar el tramo una vez o Repetir A–B, elige la primera y la última nota o acorde, y pulsa Iniciar. La repetición vuelve a A después de tocar B correctamente.</dd>
             <dt>Posición (barra en Escuchar)</dt>
             <dd>Cambia la posición temporal de la canción durante la reproducción o la pausa. En Practicar la barra sigue mostrando las notas completadas y no se puede arrastrar.</dd>
             <dt>Ayuda</dt>

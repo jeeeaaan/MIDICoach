@@ -417,6 +417,23 @@ input[type="range"] {
   color: var(--muted);
 }
 
+.practice-section {
+  margin-top: 8px;
+}
+
+.practice-section summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.practice-section > .group {
+  margin-top: 8px;
+}
+
+.practice-section select {
+  max-width: 100%;
+}
+
 .stage {
   position: relative;
   flex: 1;
@@ -462,6 +479,21 @@ input[type="range"] {
 
 .mode-control select {
   min-width: 112px;
+}
+
+.fingering-editor {
+  flex: 1 0 100%;
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.fingering-editor select {
+  max-width: 100%;
+}
+
+.fingering-generate {
+  margin-top: 8px;
 }
 
 .progress-wrap {

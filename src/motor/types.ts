@@ -12,6 +12,8 @@ export interface NoteEvent {
   velocity?: number;
   /** Índice de la pista de origen (opcional, útil para la interfaz). */
   track?: number;
+  /** Identificador de la aparición original, estable al adaptar el teclado. */
+  sourceId?: string;
   /** Nota del archivo original, solo si fue movida de octava para el teclado del usuario. */
   originalMidi?: number;
 }
@@ -36,6 +38,7 @@ export type EngineEvent =
   | { type: "noteMatched"; midi: number; group: NoteGroup }
   | { type: "wrongNote"; midi: number; group: NoteGroup }
   | { type: "chordWindowExpired"; group: NoteGroup; missing: number[] }
+  | { type: "loopRestarted" }
   | { type: "finished" };
 
 export interface EngineSnapshot {
@@ -65,6 +68,8 @@ export interface EngineOptions {
   earlyWindowMs?: number;
   /** Segundos de silencio previos a la primera nota que se muestran antes de esperar. Por defecto 2. */
   leadInSec?: number;
+  /** Repite los grupos de la sesión después del último acorde. */
+  repeat?: boolean;
   /** Fuente de tiempo en ms. Por defecto performance.now(). Inyectable para pruebas. */
   now?: () => number;
 }

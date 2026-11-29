@@ -3,7 +3,19 @@ import type { PlayableNote } from "./audio/backing";
 import { MicInput } from "./audio/micInput";
 import type { MicState } from "./audio/micInput";
 import { SongAudio } from "./audio/songAudio";
+import { fingeringGroups, suggestFingering } from "./automaticFingering";
 import { demoSong } from "./demo";
+import {
+  DEMO_FINGERING_KEY,
+  fingeringStorageKey,
+  indexFingeringNotes,
+  midiFingeringKey,
+  parseFinger,
+  readSongFingering,
+  serializeSongFingering,
+  visibleFingering,
+} from "./fingering";
+import type { Hand, SongFingering } from "./fingering";
 import { adaptNotesToRange, isUsableRange, ListenEngine, PracticeEngine } from "./motor";
 import type { AdaptationReport, EngineSnapshot, EngineState, KeyRange, NoteEvent } from "./motor";
 import {
@@ -20,6 +32,7 @@ import type { ParsedSong } from "./midiFile";
 import { MidiInput } from "./midiInput";
 import type { StatusKind } from "./midiInput";
 import { noteName } from "./noteNames";
+import { PracticeSection } from "./practiceSection";
 import { registerServiceWorker } from "./pwa";
 import { Stage } from "./stage";
 
@@ -58,6 +71,22 @@ const els = {
   mode: $<HTMLSelectElement>("mode"),
   play: $<HTMLButtonElement>("play"),
   restart: $<HTMLButtonElement>("restart"),
+  fingeringControls: $("fingeringControls"),
+  editFingering: $<HTMLButtonElement>("editFingering"),
+  showFingering: $<HTMLInputElement>("showFingering"),
+  fingeringEditor: $("fingeringEditor"),
+  fingeringNote: $<HTMLSelectElement>("fingeringNote"),
+  fingeringHand: $<HTMLSelectElement>("fingeringHand"),
+  fingeringFinger: $<HTMLSelectElement>("fingeringFinger"),
+  releaseFingering: $<HTMLButtonElement>("releaseFingering"),
+  fingeringTrack: $<HTMLSelectElement>("fingeringTrack"),
+  automaticHand: $<HTMLSelectElement>("automaticHand"),
+  generateFingering: $<HTMLButtonElement>("generateFingering"),
+  fingeringFragment: $<HTMLInputElement>("fingeringFragment"),
+  fingeringBounds: $("fingeringBounds"),
+  fingeringStart: $<HTMLSelectElement>("fingeringStart"),
+  fingeringEnd: $<HTMLSelectElement>("fingeringEnd"),
+  fingeringStatus: $("fingeringStatus"),
   progress: $("progress"),
   seek: $<HTMLInputElement>("seek"),
   bar: $("bar"),
@@ -77,6 +106,14 @@ const STATE_LABEL: Record<EngineState, string> = {
 };
 
 const stage = new Stage(els.canvas);
+const practiceSectionView = $("practiceSection");
+const practiceSection = new PracticeSection(
+  $<HTMLSelectElement>("practiceScope"),
+  $("practiceBounds"),
+  $<HTMLSelectElement>("practiceStart"),
+  $<HTMLSelectElement>("practiceEnd"),
+  rebuildEngine,
+);
 const audio = new SongAudio({
   // Piano de muestras (Salamander Grand Piano, CC BY 3.0), servido desde public/ y por tanto local.
   pianoBaseUrl: `${import.meta.env.BASE_URL}samples/salamander/`,
@@ -95,6 +132,13 @@ const selectedTracks = new Set<number>();
 let mode: AppMode = "practice";
 let engine: PracticeEngine | ListenEngine | null = null;
 let unsubscribe: (() => void) | null = null;
+let songRequest = 0;
+let fingeringKey = "";
+let songFingering: SongFingering = readSongFingering(null, null, false);
+let fingerings = visibleFingering(songFingering);
+let playableNotes: readonly NoteEvent[] = [];
+let editorNotes: NoteEvent[] = [];
+let editingNote: { time: number; id: string } | null = null;
 
 // ---------- Mensajes ----------
 
@@ -116,8 +160,23 @@ function formatDuration(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-function loadSong(next: ParsedSong): void {
+function loadSong(next: ParsedSong, songKey: string): void {
+  indexFingeringNotes(next.tracks);
+  fingeringKey = fingeringStorageKey(songKey);
+  const demo = songKey === DEMO_FINGERING_KEY;
+  try {
+    songFingering = readSongFingering(
+      localStorage.getItem(fingeringKey),
+      localStorage.getItem(fingeringStorageKey(songKey, 1)),
+      demo,
+    );
+  } catch {
+    // En modo privado o con almacenamiento bloqueado todavía se puede editar en memoria.
+    songFingering = readSongFingering(null, null, demo);
+  }
+  fingerings = visibleFingering(songFingering);
   song = next;
+  practiceSection.reset();
   programByTrack.clear();
   for (const t of next.tracks) programByTrack.set(t.index, t.program);
   selectedTracks.clear();
@@ -339,6 +398,7 @@ function renderTracks(): void {
 }
 
 function rebuildEngine(): void {
+  closeFingeringEditor();
   unsubscribe?.();
   unsubscribe = null;
   engine = null;
@@ -350,18 +410,24 @@ function rebuildEngine(): void {
 
   // Cada parte se transpone entera por octavas si cabe; si no, se omiten sus notas imposibles.
   const { notes, omitted, report } = adaptNotesToRange(original, keyRange);
+  playableNotes = notes;
   showAdaptation(report);
 
+  const section = mode === "practice" ? practiceSection.select(notes) : null;
+  const sessionNotes = section?.notes ?? notes;
+  const inSection = (note: { time: number }) => !section || (note.time >= section.from && note.time <= section.to);
+  const sessionOmitted = section ? omitted.filter(inSection) : omitted;
   let next: PracticeEngine | ListenEngine;
   if (mode === "listen") {
     next = new ListenEngine(notes, song.durationSec);
     audio.setUserPrograms([]);
     audio.setBacking(buildListenBacking());
   } else {
-    const practice = new PracticeEngine(notes);
+    const practice = new PracticeEngine(sessionNotes, { repeat: section?.repeat });
     next = practice;
     audio.setUserPrograms([...selectedTracks].map((i) => programByTrack.get(i) ?? 0));
-    audio.setBacking(buildBacking(omitted));
+    const backing = buildBacking(sessionOmitted);
+    audio.setBacking(section ? backing.filter(inSection) : backing);
     unsubscribe = practice.subscribe((ev) => {
       if (ev.type === "noteMatched") {
         // La tecla acertada suena con el instrumento de su pista (máx. 3 s).
@@ -369,19 +435,23 @@ function rebuildEngine(): void {
           if (n.midi === ev.midi) audio.playUser(playable(n, programByTrack.get(n.track ?? -1) ?? 0, false, 3));
         }
       } else if (ev.type === "wrongNote") wrongUntil.set(ev.midi, performance.now() + 350);
-      else if (ev.type === "finished") {
+      else if (ev.type === "loopRestarted") {
+        audio.seek(practice.getSnapshot().time);
+        wrongUntil.clear();
+      } else if (ev.type === "finished") {
         const s = practice.getSnapshot();
+        const completed = section ? "¡Tramo completado" : "¡Canción completada";
         say(
           s.errors === 0
-            ? "¡Canción completada sin errores!"
-            : `¡Canción completada! Errores: ${s.errors}.`,
+            ? `${completed} sin errores!`
+            : `${completed}! Errores: ${s.errors}.`,
           "ok",
         );
       }
     });
   }
   engine = next;
-  stage.setNotes(notes, next.groups, omitted);
+  stage.setNotes(sessionNotes, next.groups, sessionOmitted, notes);
   els.play.disabled = false;
   els.restart.disabled = false;
   updateModeControls();
@@ -389,10 +459,12 @@ function rebuildEngine(): void {
 
 function updateModeControls(): void {
   els.mode.value = mode;
+  practiceSectionView.hidden = mode !== "practice" || !song;
   els.progress.hidden = mode === "listen";
   els.seek.hidden = mode !== "listen";
   els.seek.disabled = mode !== "listen" || !song;
   els.seek.max = String(song?.durationSec ?? 0);
+  els.fingeringControls.hidden = mode !== "practice" || !song;
   const micOption = els.inputMode.querySelector<HTMLOptionElement>('option[value="mic"]');
   if (micOption) micOption.disabled = mode === "listen" || !MicInput.supported();
   els.progress.parentElement?.setAttribute(
@@ -422,15 +494,19 @@ function setMode(next: AppMode): void {
 els.mode.addEventListener("change", () => setMode(els.mode.value === "listen" ? "listen" : "practice"));
 
 async function openFile(file: File): Promise<void> {
+  const request = ++songRequest;
   if (!/\.midi?$/i.test(file.name)) {
     say("Selecciona un archivo con extensión .mid o .midi.", "error");
     return;
   }
   try {
-    const parsed = parseMidi(await file.arrayBuffer(), file.name);
-    loadSong(parsed);
+    const data = await file.arrayBuffer();
+    if (request !== songRequest) return;
+    const parsed = parseMidi(data, file.name);
+    loadSong(parsed, midiFingeringKey(data));
     say(`Cargado: ${parsed.name}.`, "ok");
   } catch (err) {
+    if (request !== songRequest) return;
     say(
       err instanceof MidiParseError ? err.message : "No se pudo abrir el archivo seleccionado.",
       "error",
@@ -443,7 +519,173 @@ els.file.addEventListener("change", () => {
   els.file.value = "";
   if (file) void openFile(file);
 });
-els.demo.addEventListener("click", () => loadSong(demoSong()));
+els.demo.addEventListener("click", () => {
+  songRequest++;
+  loadSong(demoSong(), DEMO_FINGERING_KEY);
+});
+
+// ---------- Digitación ----------
+
+function closeFingeringEditor(): void {
+  editingNote = null;
+  editorNotes = [];
+  els.fingeringNote.replaceChildren();
+  els.fingeringTrack.replaceChildren();
+  els.fingeringStart.replaceChildren();
+  els.fingeringEnd.replaceChildren();
+  els.fingeringFragment.checked = false;
+  els.fingeringBounds.hidden = true;
+  els.fingeringEditor.hidden = true;
+  els.editFingering.textContent = "Editar digitación";
+  els.editFingering.setAttribute("aria-expanded", "false");
+  els.fingeringStatus.hidden = true;
+}
+
+function selectFingeringNote(): void {
+  const note = editorNotes[els.fingeringNote.selectedIndex];
+  if (!note?.sourceId) return;
+  // La vista previa usa su propio tiempo para conservar la posición de práctica.
+  editingNote = { time: note.time - 0.35, id: note.sourceId };
+  const fingering = fingerings.get(note.sourceId);
+  const trackName = song?.tracks.find((track) => track.index === note.track)?.name;
+  els.fingeringHand.value = fingering?.hand ?? (trackName?.startsWith("Mano izquierda") ? "left" : "right");
+  els.fingeringFinger.value = fingering ? String(fingering.finger) : "";
+  els.releaseFingering.hidden = !songFingering.manual.has(note.sourceId);
+}
+
+function selectAutomaticHand(): void {
+  const track = song?.tracks.find((item) => item.index === Number(els.fingeringTrack.value));
+  const previous = track?.notes.find((note) => note.sourceId && songFingering.automatic.has(note.sourceId));
+  const guess = track?.name.startsWith("Mano izquierda") ? "left" : "right";
+  els.automaticHand.value = songFingering.automatic.get(previous?.sourceId ?? "")?.hand ?? guess;
+}
+
+function selectedFingeringTrackNotes(): NoteEvent[] {
+  return playableNotes.filter((note) => String(note.track) === els.fingeringTrack.value);
+}
+
+function updateFingeringBounds(): void {
+  els.fingeringBounds.hidden = !els.fingeringFragment.checked;
+  if (!els.fingeringFragment.checked) return;
+  const start = document.createDocumentFragment();
+  const end = document.createDocumentFragment();
+  for (const group of fingeringGroups(selectedFingeringTrackNotes())) {
+    const time = group.time.toFixed(3);
+    const names = group.midis.map(noteName).join(" + ");
+    const label = `${time} s · ${names}`;
+    start.append(new Option(label, String(group.time)));
+    end.append(new Option(label, String(group.time)));
+  }
+  els.fingeringStart.replaceChildren(start);
+  els.fingeringEnd.replaceChildren(end);
+  els.fingeringEnd.selectedIndex = els.fingeringEnd.length - 1;
+}
+
+els.editFingering.addEventListener("click", () => {
+  if (editingNote) {
+    closeFingeringEditor();
+    return;
+  }
+  if (!song || !engine || mode !== "practice") return;
+  const snap = engine.getSnapshot();
+  if (snap.state === "running" || snap.state === "waiting") engine.pause();
+  if (calibration) endCalibration();
+  const tracks = song.tracks.filter((track) => selectedTracks.has(track.index));
+  const trackNames = new Map(tracks.map((track) => [track.index, track.name]));
+  editorNotes = tracks.flatMap((track) => track.notes).sort((a, b) => a.time - b.time || a.midi - b.midi);
+  const options = document.createDocumentFragment();
+  for (const [index, note] of editorNotes.entries()) {
+    const seconds = note.time.toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    options.append(new Option(`${index + 1}. ${noteName(note.midi)} · ${seconds} s · ${trackNames.get(note.track ?? -1) ?? ""}`, note.sourceId));
+  }
+  els.fingeringNote.replaceChildren(options);
+  const nextIndex = editorNotes.findIndex((note) => note.time >= snap.time);
+  els.fingeringNote.selectedIndex = nextIndex < 0 ? editorNotes.length - 1 : nextIndex;
+  selectFingeringNote();
+  els.fingeringTrack.replaceChildren(...tracks.map((track) => new Option(track.name, String(track.index))));
+  els.fingeringTrack.value = String(editorNotes[els.fingeringNote.selectedIndex]?.track ?? tracks[0]?.index);
+  selectAutomaticHand();
+  els.fingeringEditor.hidden = false;
+  els.editFingering.textContent = "Cerrar editor";
+  els.editFingering.setAttribute("aria-expanded", "true");
+  els.fingeringNote.focus();
+});
+
+els.fingeringNote.addEventListener("change", selectFingeringNote);
+els.fingeringTrack.addEventListener("change", () => {
+  selectAutomaticHand();
+  updateFingeringBounds();
+});
+els.fingeringFragment.addEventListener("change", updateFingeringBounds);
+
+function fingeringMessage(message: string): void {
+  els.fingeringStatus.textContent = message;
+  els.fingeringStatus.hidden = message === "";
+}
+
+function persistFingering(message = ""): void {
+  fingerings = visibleFingering(songFingering);
+  try {
+    localStorage.setItem(fingeringKey, serializeSongFingering(songFingering));
+  } catch {
+    fingeringMessage("El navegador no pudo guardar la digitación. Los cambios están disponibles durante esta sesión.");
+    return;
+  }
+  fingeringMessage(message);
+}
+
+function saveFingering(): void {
+  if (!editingNote) return;
+  const finger = parseFinger(els.fingeringFinger.value);
+  const hand = els.fingeringHand.value === "left" ? "left" : "right";
+  songFingering.manual.set(editingNote.id, finger === null ? null : { hand, finger });
+  persistFingering();
+  els.releaseFingering.hidden = false;
+}
+
+els.fingeringHand.addEventListener("change", () => {
+  if (els.fingeringFinger.value !== "") saveFingering();
+});
+els.fingeringFinger.addEventListener("change", saveFingering);
+
+els.releaseFingering.addEventListener("click", () => {
+  if (!editingNote) return;
+  songFingering.manual.delete(editingNote.id);
+  persistFingering();
+  selectFingeringNote();
+  els.fingeringFinger.focus();
+});
+
+els.generateFingering.addEventListener("click", () => {
+  if (!editingNote || els.fingeringTrack.value === "") return;
+  const notes = selectedFingeringTrackNotes();
+  if (notes.length === 0) {
+    fingeringMessage("Esta pista no tiene notas tocables en el rango actual.");
+    return;
+  }
+  const hand: Hand = els.automaticHand.value === "left" ? "left" : "right";
+  const fragment = els.fingeringFragment.checked
+    ? { start: Number(els.fingeringStart.value), end: Number(els.fingeringEnd.value) }
+    : undefined;
+  if (fragment && fragment.start > fragment.end) {
+    fingeringMessage("Elige un final igual o posterior al inicio del fragmento.");
+    return;
+  }
+
+  const { suggestions, skipped } = suggestFingering(notes, hand, songFingering.manual, fragment, fingerings);
+  for (const group of fingeringGroups(notes, fragment)) {
+    for (const note of group.notes) if (note.sourceId) songFingering.automatic.delete(note.sourceId);
+  }
+  let applied = 0;
+  for (const [id, suggestion] of suggestions) {
+    if (songFingering.manual.get(id)) continue;
+    songFingering.automatic.set(id, suggestion);
+    if (!songFingering.manual.has(id)) applied++;
+  }
+  const coverage = skipped > 0 ? ` Notas sin propuesta para esa mano: ${skipped}.` : "";
+  persistFingering(`Sugerencias aplicadas: ${applied}.${coverage}`);
+  selectFingeringNote();
+});
 
 // ---------- Piano (RF-03) ----------
 
@@ -580,6 +822,14 @@ els.devices.addEventListener("change", () => midiInput.select(els.devices.value 
 // Teclado en pantalla: sirve para probar sin piano y en pantallas táctiles.
 const activePointers = new Map<number, number>();
 els.canvas.addEventListener("pointerdown", (e) => {
+  if (editingNote && !calibration) {
+    const id = stage.noteAt(e.clientX, e.clientY);
+    if (id !== null) {
+      els.fingeringNote.value = id;
+      selectFingeringNote();
+    }
+    return;
+  }
   const midi = stage.keyAt(e.clientX, e.clientY);
   if (midi === null) return;
   els.canvas.setPointerCapture(e.pointerId);
@@ -602,8 +852,9 @@ els.play.addEventListener("click", () => {
   togglePlay();
 });
 els.restart.addEventListener("click", () => {
+  closeFingeringEditor();
   engine?.reset();
-  audio.seek(0);
+  audio.seek(engine?.getSnapshot().time ?? 0);
   pressed.clear();
   say(mode === "listen" ? "Reproducción reiniciada desde el inicio." : "Práctica reiniciada desde la primera nota.", "info");
 });
@@ -615,7 +866,7 @@ els.seek.addEventListener("input", () => {
 });
 
 function togglePlay(): void {
-  if (!engine) return;
+  if (!engine || editingNote) return;
   const state = engine.getSnapshot().state;
   if (state === "idle") engine.start();
   else if (state === "running" || state === "waiting") engine.pause();
@@ -732,7 +983,7 @@ function updatePanel(snap: EngineSnapshot | null): void {
   const playLabel =
     state === "idle" ? "Iniciar" : state === "paused" ? "Reanudar" : state === "finished" ? "Terminó" : "Pausar";
   setText(els.play, "play", playLabel);
-  els.play.disabled = !engine || state === "finished";
+  els.play.disabled = !engine || state === "finished" || Boolean(editingNote);
 }
 
 renderKeysSelect();
@@ -749,7 +1000,8 @@ function frame(now: number): void {
     audio.tick(snap.state, snap.time, ceiling);
   }
   for (const [midi, until] of wrongUntil) if (until <= now) wrongUntil.delete(midi);
-  stage.render(snap, pressed, wrongUntil, now);
+  const visibleFingerings = mode === "practice" && (editingNote || els.showFingering.checked) ? fingerings : null;
+  stage.render(snap, pressed, wrongUntil, now, visibleFingerings, editingNote);
   updatePanel(snap);
   requestAnimationFrame(frame);
 }

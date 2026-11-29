@@ -1,0 +1,88 @@
+import { groupNotes } from "./motor/chords";
+import type { NoteEvent, NoteGroup } from "./motor/types";
+import { noteName } from "./noteNames";
+
+export interface PracticeSectionSelection {
+  notes: NoteEvent[];
+  from: number;
+  to: number;
+  repeat: boolean;
+}
+
+export class PracticeSection {
+  private groups: readonly NoteGroup[] = [];
+  private readonly mode: HTMLSelectElement;
+  private readonly bounds: HTMLElement;
+  private readonly start: HTMLSelectElement;
+  private readonly end: HTMLSelectElement;
+
+  constructor(
+    mode: HTMLSelectElement,
+    bounds: HTMLElement,
+    start: HTMLSelectElement,
+    end: HTMLSelectElement,
+    onChange: () => void,
+  ) {
+    this.mode = mode;
+    this.bounds = bounds;
+    this.start = start;
+    this.end = end;
+    mode.addEventListener("change", onChange);
+    start.addEventListener("change", () => {
+      if (start.selectedIndex > end.selectedIndex) end.selectedIndex = start.selectedIndex;
+      onChange();
+    });
+    end.addEventListener("change", () => {
+      if (end.selectedIndex < start.selectedIndex) start.selectedIndex = end.selectedIndex;
+      onChange();
+    });
+  }
+
+  reset(): void {
+    this.mode.value = "song";
+    this.groups = [];
+    this.start.replaceChildren();
+    this.end.replaceChildren();
+  }
+
+  select(notes: readonly NoteEvent[]): PracticeSectionSelection | null {
+    this.mode.disabled = notes.length === 0;
+    this.bounds.hidden = this.mode.value === "song" || notes.length === 0;
+    if (this.bounds.hidden) return null;
+
+    const groups = groupNotes(notes);
+    if (groups.length !== this.groups.length || groups.some((group, index) => {
+      const previous = this.groups[index];
+      return group.time !== previous.time || group.midis.join(",") !== previous.midis.join(",");
+    })) {
+      this.updateBounds(groups);
+    }
+    this.groups = groups;
+    const selected = groups.slice(this.start.selectedIndex, this.end.selectedIndex + 1);
+    return {
+      notes: selected.flatMap((group) => group.notes),
+      from: selected[0].time,
+      to: selected[selected.length - 1].notes.at(-1)!.time,
+      repeat: this.mode.value === "repeat",
+    };
+  }
+
+  private updateBounds(groups: readonly NoteGroup[]): void {
+    const from = this.start.value === "" ? -Infinity : Number(this.start.value);
+    const to = this.end.value === "" ? Infinity : Number(this.end.value);
+    const first = groups.findIndex((group) => group.time >= from);
+    const last = groups.findLastIndex((group) => group.time <= to);
+    const startOptions = document.createDocumentFragment();
+    const endOptions = document.createDocumentFragment();
+    for (const group of groups) {
+      const seconds = group.time.toFixed(2);
+      const label = `${group.index + 1}. ${seconds} s · ${group.midis.map(noteName).join(" + ")}`;
+      startOptions.append(new Option(label, String(group.time)));
+      endOptions.append(new Option(label, String(group.time)));
+    }
+    this.start.replaceChildren(startOptions);
+    this.end.replaceChildren(endOptions);
+    this.start.selectedIndex = first < 0 ? groups.length - 1 : first;
+    this.end.selectedIndex = Math.max(this.start.selectedIndex, last);
+  }
+}

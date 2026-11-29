@@ -10,6 +10,7 @@ import type {
 } from "./types";
 
 type Listener = (event: EngineEvent) => void;
+const REPEAT_TAIL_SEC = 0.5;
 
 /**
  * Motor de práctica "esperar la nota".
@@ -31,6 +32,7 @@ export class PracticeEngine {
   private readonly chordWindowMs: number;
   private readonly earlyWindowMs: number;
   private readonly leadInSec: number;
+  private readonly repeat: boolean;
   private readonly listeners = new Set<Listener>();
 
   private state: EngineState = "idle";
@@ -41,12 +43,14 @@ export class PracticeEngine {
   /** midi -> marca de tiempo (ms) de la pulsación acertada del grupo actual. */
   private matched = new Map<number, number>();
   private chordStart: number | null = null;
+  private repeatingAtEnd = false;
 
   constructor(notes: readonly NoteEvent[], options: EngineOptions = {}) {
     this.now = options.now ?? (() => performance.now());
     this.chordWindowMs = options.chordWindowMs ?? 150;
     this.earlyWindowMs = options.earlyWindowMs ?? 200;
     this.leadInSec = options.leadInSec ?? 2;
+    this.repeat = options.repeat ?? false;
     this.groups = groupNotes(notes, (options.groupToleranceMs ?? 30) / 1000);
     this.totalNotes = this.groups.reduce((sum, g) => sum + g.notes.length, 0);
     this.clock = new PausableClock(this.now);
@@ -90,11 +94,7 @@ export class PracticeEngine {
   /** Vuelve a la primera nota y descarta el progreso y los errores. */
   reset(): void {
     this.clock.reset();
-    this.index = 0;
-    this.completedNotes = 0;
-    this.errors = 0;
-    this.clearChord();
-    this.arm();
+    this.resetProgress();
     this.setState("idle");
   }
 
@@ -103,6 +103,11 @@ export class PracticeEngine {
   /** Llamar en cada frame. Detecta la llegada a la nota pendiente y expira ventanas de acorde. */
   update(): void {
     if (this.state === "running" && this.clock.atCeiling()) {
+      if (this.repeatingAtEnd) {
+        this.resetProgress();
+        this.emit({ type: "loopRestarted" });
+        if (!this.clock.atCeiling()) return;
+      }
       this.setState("waiting");
       const group = this.groups[this.index];
       if (group) this.emit({ type: "waiting", group });
@@ -115,6 +120,7 @@ export class PracticeEngine {
   /** Registra una tecla presionada. `timestamp` en ms, mismo origen que `now` (performance.now). */
   noteOn(midi: number, timestamp: number = this.now()): void {
     if (this.state !== "running" && this.state !== "waiting") return;
+    if (this.repeatingAtEnd) return;
     this.update();
 
     const group = this.groups[this.index];
@@ -166,11 +172,20 @@ export class PracticeEngine {
 
   // ---- Internos ----
 
+  private resetProgress(): void {
+    this.index = 0;
+    this.completedNotes = 0;
+    this.errors = 0;
+    this.repeatingAtEnd = false;
+    this.clearChord();
+    this.arm();
+  }
+
   private arm(): void {
     const first = this.groups[0];
-    this.clock.setCeiling(first ? first.time : Infinity);
     // Evita esperar un silencio largo antes de la primera nota.
     this.clock.seek(first ? Math.max(0, first.time - this.leadInSec) : 0);
+    this.clock.setCeiling(first ? first.time : Infinity);
   }
 
   private completeGroup(group: NoteGroup): void {
@@ -181,6 +196,12 @@ export class PracticeEngine {
 
     const next = this.groups[this.index];
     if (!next) {
+      if (this.repeat) {
+        this.repeatingAtEnd = true;
+        this.clock.setCeiling(group.time + REPEAT_TAIL_SEC);
+        this.setState("running");
+        return;
+      }
       this.clock.pause();
       this.setState("finished");
       this.emit({ type: "finished" });

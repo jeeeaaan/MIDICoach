@@ -2,9 +2,18 @@ import type { EngineSnapshot, NoteEvent, NoteGroup } from "./motor/types";
 import { computeRange, layoutKeys } from "./keyboardLayout";
 import type { KeyRect } from "./keyboardLayout";
 import { noteName } from "./noteNames";
+import type { Fingering } from "./fingering";
 
 /** Segundos de canción visibles sobre el teclado. */
 const LOOKAHEAD = 4;
+
+interface NoteHit {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  bottom: number;
+}
 
 const COLORS = {
   bg: "#0f1420",
@@ -32,12 +41,14 @@ export class Stage {
   private dpr = 1;
 
   private notes: NoteEvent[] = [];
+  private previewNotes: NoteEvent[] = [];
   private omitted: NoteEvent[] = [];
   private groupOf = new Map<NoteEvent, number>();
   private maxDuration = 0;
   private range = computeRange([]);
   private keys: KeyRect[] = [];
   private byMidi = new Map<number, KeyRect>();
+  private noteHits: NoteHit[] = [];
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -48,13 +59,20 @@ export class Stage {
     this.resize();
   }
 
-  setNotes(notes: readonly NoteEvent[], groups: readonly NoteGroup[], omitted: readonly NoteEvent[] = []): void {
+  setNotes(
+    notes: readonly NoteEvent[],
+    groups: readonly NoteGroup[],
+    omitted: readonly NoteEvent[] = [],
+    layoutNotes: readonly NoteEvent[] = notes,
+  ): void {
+    this.noteHits = [];
     this.notes = [...notes].sort((a, b) => a.time - b.time);
+    this.previewNotes = notes === layoutNotes ? this.notes : [...layoutNotes].sort((a, b) => a.time - b.time);
     this.omitted = [...omitted].sort((a, b) => a.time - b.time);
-    this.maxDuration = [...this.notes, ...this.omitted].reduce((m, n) => Math.max(m, n.duration), 0);
+    this.maxDuration = [...this.previewNotes, ...this.omitted].reduce((m, n) => Math.max(m, n.duration), 0);
     this.groupOf = new Map();
     for (const g of groups) for (const n of g.notes) this.groupOf.set(n, g.index);
-    this.range = computeRange(this.notes.map((n) => n.midi));
+    this.range = computeRange(layoutNotes.map((n) => n.midi));
     this.relayout();
   }
 
@@ -74,11 +92,22 @@ export class Stage {
     return this.keys.find((k) => !k.black && x >= k.x && x < k.x + k.w)?.midi ?? null;
   }
 
+  noteAt(clientX: number, clientY: number): string | null {
+    const bounds = this.canvas.getBoundingClientRect();
+    const x = clientX - bounds.left;
+    const y = clientY - bounds.top;
+    return this.noteHits.findLast(
+      (hit) => x >= hit.x && x <= hit.x + hit.width && y >= hit.y && y <= hit.bottom,
+    )?.id ?? null;
+  }
+
   render(
     snap: EngineSnapshot | null,
     pressed: ReadonlySet<number>,
     wrongUntil: ReadonlyMap<number, number>,
     nowMs: number,
+    fingerings: ReadonlyMap<string, Fingering> | null,
+    editing: { time: number; id: string } | null,
   ): void {
     const { ctx, w, h } = this;
     const kbH = this.keyboardHeight();
@@ -99,14 +128,15 @@ export class Stage {
       }
     }
 
-    const current = snap?.groupIndex ?? 0;
-    const pending = new Set(snap?.pendingMidis ?? []);
-    const matched = new Set(snap?.matchedMidis ?? []);
-
-    if (snap) this.drawNotes(snap.time, notesH, current, matched);
+    const pending = new Set(editing ? [] : snap?.pendingMidis);
+    const matched = new Set(editing ? [] : snap?.matchedMidis);
+    this.noteHits.length = 0;
+    if (snap) {
+      this.drawNotes(editing?.time ?? snap.time, notesH, editing ? -1 : snap.groupIndex, matched, fingerings, editing?.id);
+    }
     this.drawKeyboard(notesH, kbH, pending, matched, pressed, wrongUntil, nowMs);
 
-    if (snap?.state === "waiting") {
+    if (!editing && snap?.state === "waiting") {
       ctx.fillStyle = COLORS.pending;
       ctx.fillRect(0, notesH - 2, w, 2);
     }
@@ -114,7 +144,14 @@ export class Stage {
 
   // ---- internos ----
 
-  private drawNotes(time: number, notesH: number, current: number, matched: Set<number>): void {
+  private drawNotes(
+    time: number,
+    notesH: number,
+    current: number,
+    matched: Set<number>,
+    fingerings: ReadonlyMap<string, Fingering> | null,
+    selectedId?: string,
+  ): void {
     const { ctx, w } = this;
     const pps = notesH / LOOKAHEAD;
     ctx.save();
@@ -123,19 +160,20 @@ export class Stage {
     ctx.clip();
 
     // Primera nota que aún puede ser visible (las notas están ordenadas por inicio).
+    const notes = selectedId === undefined ? this.notes : this.previewNotes;
     let lo = 0;
-    let hi = this.notes.length;
+    let hi = notes.length;
     const minStart = time - this.maxDuration;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if ((this.notes[mid]?.time ?? 0) < minStart) lo = mid + 1;
+      if ((notes[mid]?.time ?? 0) < minStart) lo = mid + 1;
       else hi = mid;
     }
 
     this.drawOmitted(time, notesH, minStart, pps);
 
-    for (let i = lo; i < this.notes.length; i++) {
-      const n = this.notes[i]!;
+    for (let i = lo; i < notes.length; i++) {
+      const n = notes[i]!;
       if (n.time > time + LOOKAHEAD) break;
       const key = this.byMidi.get(n.midi);
       if (!key) continue;
@@ -157,6 +195,34 @@ export class Stage {
         ctx.strokeStyle = COLORS.adapted;
         ctx.lineWidth = 1.5;
         ctx.strokeRect(key.x + 1.75, top + 0.75, key.w - 3.5, height - 3);
+      }
+      if (n.sourceId === undefined) continue;
+      if (selectedId !== undefined) {
+        this.noteHits.push({
+          id: n.sourceId,
+          x: key.x + 1,
+          y: Math.max(top, 0),
+          width: key.w - 2,
+          bottom: Math.min(bottom, notesH),
+        });
+        if (n.sourceId === selectedId) {
+          ctx.strokeStyle = COLORS.pending;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(key.x + 1, top + 1, key.w - 2, height - 2);
+        }
+      }
+      const fingering = fingerings?.get(n.sourceId);
+      if (fingering && bottom > 0 && top < notesH) {
+        const width = Math.max(1, Math.min(key.w - 2, 16));
+        const x = key.x + key.w / 2;
+        const y = Math.max(6, Math.min(bottom - 7, notesH - 7));
+        ctx.fillStyle = fingering.hand === "left" ? "#67299b" : "#143e68";
+        this.roundRect(x - width / 2, y - 6, width, 12, 3);
+        ctx.fillStyle = "#fff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.font = "700 11px system-ui, sans-serif";
+        ctx.fillText(String(fingering.finger), x, y, width);
       }
     }
     ctx.restore();
