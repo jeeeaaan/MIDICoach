@@ -57,6 +57,8 @@ export interface EngineSnapshot {
   pendingMidis: number[];
   /** Notas del grupo actual ya acertadas dentro de la ventana. */
   matchedMidis: number[];
+  /** Pulsos de la cuenta de entrada que faltan, cuando está activa. */
+  countInBeats?: number;
 }
 
 export interface EngineOptions {
@@ -68,6 +70,8 @@ export interface EngineOptions {
   earlyWindowMs?: number;
   /** Segundos de silencio previos a la primera nota que se muestran antes de esperar. Por defecto 2. */
   leadInSec?: number;
+  /** Duración musical en segundos de cada uno de los cuatro pulsos de entrada. */
+  countInBeatSec?: number;
   /** Repite los grupos de la sesión después del último acorde. */
   repeat?: boolean;
   /** Fuente de tiempo en ms. Por defecto performance.now(). Inyectable para pruebas. */

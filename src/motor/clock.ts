@@ -14,6 +14,7 @@ export class PausableClock {
   private base = 0;
   private startedAt: number | null = null;
   private ceiling = Infinity;
+  private rate = 1;
   private readonly now: () => number;
 
   constructor(now: () => number = () => performance.now()) {
@@ -26,7 +27,7 @@ export class PausableClock {
 
   getTime(): number {
     const raw =
-      this.startedAt === null ? this.base : this.base + (this.now() - this.startedAt) / 1000;
+      this.startedAt === null ? this.base : this.base + (this.now() - this.startedAt) * this.rate / 1000;
     return Math.min(raw, this.ceiling);
   }
 
@@ -47,6 +48,12 @@ export class PausableClock {
   setCeiling(ceiling: number): void {
     this.rebase();
     this.ceiling = ceiling;
+  }
+
+  setRate(rate: number): void {
+    if (!Number.isFinite(rate) || rate <= 0 || rate === this.rate) return;
+    this.rebase();
+    this.rate = rate;
   }
 
   seek(time: number): void {

@@ -26,6 +26,21 @@ function recorder() {
 }
 
 describe("BackingScheduler", () => {
+  it("adapta el retraso y la duración a la velocidad y reprograma las notas futuras", () => {
+    const played: Array<{ time: number; duration: number; delay: number }> = [];
+    let stops = 0;
+    const s = new BackingScheduler([note(1), note(1.1)], {
+      play: (n, delay) => played.push({ time: n.time, duration: n.duration, delay }),
+      stopAll: () => stops++,
+    });
+    s.tick("running", 0.99, 5);
+    s.tick("running", 1.06, 5, 0.5);
+    assert.equal(stops, 1);
+    assert.deepEqual(played.map((n) => n.time), [1, 1.1, 1.1]);
+    assert.equal(played.at(-1)?.duration, 1);
+    assert.ok(Math.abs(played.at(-1)!.delay - 0.08) < 1e-9);
+  });
+
   it("programa cada nota una sola vez, con el retraso correcto, dentro de la ventana de anticipación", () => {
     const r = recorder();
     const s = new BackingScheduler([note(1), note(1.05), note(2)], r.sink);

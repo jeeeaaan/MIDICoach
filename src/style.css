@@ -286,25 +286,37 @@ a.btn {
   color: var(--muted);
 }
 
-.help-toc {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 14px 0;
-}
-
-.help-toc a {
-  padding: 4px 12px;
+.help-start {
+  padding: 12px 18px;
   border: 1px solid var(--line);
-  border-radius: 999px;
-  background: #1d2638;
-  color: var(--text);
-  font-size: 14px;
-  text-decoration: none;
+  border-radius: 10px;
+  background: var(--panel);
 }
 
-.help-toc a:hover {
-  border-color: var(--accent);
+.help-start ol {
+  padding-left: 1.5em;
+  margin: 0;
+}
+
+.help-topic {
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: 8px;
+}
+
+.help-topic > summary,
+.practice-options > summary {
+  padding: 12px 4px;
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.help-topic > summary::marker,
+.practice-options > summary::marker {
+  color: var(--accent);
+}
+
+.help-topic[open] > summary {
+  color: var(--accent);
 }
 
 .help li {
@@ -421,6 +433,27 @@ input[type="range"] {
   margin-top: 8px;
 }
 
+.practice-options {
+  flex: 1 0 100%;
+  min-width: 0;
+  border-top: 1px solid var(--line);
+}
+
+.practice-options-body {
+  display: grid;
+  gap: 12px;
+  padding: 0 4px 10px;
+}
+
+.practice-options-body h3 {
+  margin: 0 0 -6px;
+  font-size: 14px;
+}
+
+.practice-options-body .practice-section {
+  margin: 0;
+}
+
 .practice-section summary {
   width: fit-content;
   cursor: pointer;
@@ -461,6 +494,40 @@ input[type="range"] {
   padding: 10px 16px 14px;
   background: var(--panel);
   border-top: 1px solid var(--line);
+}
+
+.count-in {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 2em;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--warn);
+  font-size: 24px;
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
+}
+
+.practice-report {
+  flex: 1 0 100%;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.practice-report h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.practice-report p,
+.practice-report ol {
+  margin: 4px 0 0;
+  font-size: 13px;
 }
 
 .controls {
@@ -576,7 +643,7 @@ input[type="range"] {
   }
   .stage {
     margin: 6px 12px;
-    min-height: 200px;
+    flex: 0 0 max(230px, 44dvh);
   }
   .btn {
     min-height: 44px;
@@ -629,7 +696,8 @@ input[type="range"] {
     padding: 3px 8px;
   }
   .stage {
-    min-height: 120px;
+    flex: 0 0 max(168px, 52dvh);
+    min-height: 168px;
     margin: 4px 12px;
   }
   .panel {

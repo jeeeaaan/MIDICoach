@@ -113,8 +113,8 @@ export class SongAudio {
     this.preload();
   }
 
-  tick(state: EngineState, time: number, ceiling: number | null): void {
-    this.scheduler?.tick(state, time, ceiling);
+  tick(state: EngineState, time: number, ceiling: number | null, rate = 1): void {
+    this.scheduler?.tick(state, time, ceiling, rate);
   }
 
   seek(time: number): void {

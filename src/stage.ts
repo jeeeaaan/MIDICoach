@@ -3,6 +3,7 @@ import { computeRange, layoutKeys } from "./keyboardLayout";
 import type { KeyRect } from "./keyboardLayout";
 import { noteName } from "./noteNames";
 import type { Fingering } from "./fingering";
+import { BADGE_HEIGHT, BADGE_WIDTH, layoutFingerings, type FingeringAnchor } from "./fingeringLayout";
 
 /** Segundos de canción visibles sobre el teclado. */
 const LOOKAHEAD = 4;
@@ -171,6 +172,7 @@ export class Stage {
     }
 
     this.drawOmitted(time, notesH, minStart, pps);
+    const anchors: FingeringAnchor[] = [];
 
     for (let i = lo; i < notes.length; i++) {
       const n = notes[i]!;
@@ -213,19 +215,45 @@ export class Stage {
       }
       const fingering = fingerings?.get(n.sourceId);
       if (fingering && bottom > 0 && top < notesH) {
-        const width = Math.max(1, Math.min(key.w - 2, 16));
-        const x = key.x + key.w / 2;
-        const y = Math.max(6, Math.min(bottom - 7, notesH - 7));
-        ctx.fillStyle = fingering.hand === "left" ? "#67299b" : "#143e68";
-        this.roundRect(x - width / 2, y - 6, width, 12, 3);
-        ctx.fillStyle = "#fff";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.font = "700 11px system-ui, sans-serif";
-        ctx.fillText(String(fingering.finger), x, y, width);
+        let priority = 2;
+        if (n.sourceId === selectedId) priority = -1;
+        else if (gi === current) priority = 0;
+        else if (gi === current + 1) priority = 1;
+        else if (gi < current) priority = 3;
+        anchors.push({ id: n.sourceId, fingering, center: key.x + key.w / 2, width: key.w - 2,
+          top: Math.max(0, top), bottom: Math.min(notesH, bottom), priority });
       }
     }
+    if (anchors.length) this.drawFingerings(anchors, notesH, selectedId);
     ctx.restore();
+  }
+
+  private drawFingerings(anchors: FingeringAnchor[], height: number, selectedId?: string): void {
+    const { ctx } = this;
+    const badges = layoutFingerings(anchors, this.w, height);
+    ctx.strokeStyle = "#e4edf9";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (const { note, x, y, anchorY, outside } of badges) {
+      if (!outside) continue;
+      ctx.moveTo(note.center, anchorY);
+      ctx.lineTo(Math.max(x, Math.min(note.center, x + BADGE_WIDTH)), Math.max(y, Math.min(anchorY, y + BADGE_HEIGHT)));
+    }
+    ctx.stroke();
+    ctx.font = "700 16px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const { note, x, y } of badges) {
+      ctx.fillStyle = note.fingering.hand === "left" ? "#67299b" : "#143e68";
+      this.roundRect(x, y, BADGE_WIDTH, BADGE_HEIGHT, 5);
+      if (selectedId === note.id) {
+        ctx.strokeStyle = COLORS.pending;
+        ctx.strokeRect(x + 0.75, y + 0.75, BADGE_WIDTH - 1.5, BADGE_HEIGHT - 1.5);
+      }
+      ctx.fillStyle = "#fff";
+      ctx.fillText(String(note.fingering.finger), x + BADGE_WIDTH / 2, y + BADGE_HEIGHT / 2);
+      if (selectedId !== undefined) this.noteHits.push({ id: note.id, x, y, width: BADGE_WIDTH, bottom: y + BADGE_HEIGHT });
+    }
   }
 
   /** Notas imposibles de tocar: se dibujan en rojo tenue sobre la tecla extrema del lado al que pertenecen. */

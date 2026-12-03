@@ -11,6 +11,7 @@ import type {
 
 type Listener = (event: EngineEvent) => void;
 const REPEAT_TAIL_SEC = 0.5;
+const COUNT_IN_BEATS = 4;
 
 /**
  * Motor de práctica "esperar la nota".
@@ -32,6 +33,7 @@ export class PracticeEngine {
   private readonly chordWindowMs: number;
   private readonly earlyWindowMs: number;
   private readonly leadInSec: number;
+  private readonly countInBeatSec: number;
   private readonly repeat: boolean;
   private readonly listeners = new Set<Listener>();
 
@@ -44,12 +46,15 @@ export class PracticeEngine {
   private matched = new Map<number, number>();
   private chordStart: number | null = null;
   private repeatingAtEnd = false;
+  private rate = 1;
 
   constructor(notes: readonly NoteEvent[], options: EngineOptions = {}) {
     this.now = options.now ?? (() => performance.now());
     this.chordWindowMs = options.chordWindowMs ?? 150;
     this.earlyWindowMs = options.earlyWindowMs ?? 200;
     this.leadInSec = options.leadInSec ?? 2;
+    const beat = options.countInBeatSec ?? 0;
+    this.countInBeatSec = Number.isFinite(beat) && beat > 0 ? beat : 0;
     this.repeat = options.repeat ?? false;
     this.groups = groupNotes(notes, (options.groupToleranceMs ?? 30) / 1000);
     this.totalNotes = this.groups.reduce((sum, g) => sum + g.notes.length, 0);
@@ -60,6 +65,12 @@ export class PracticeEngine {
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  setRate(rate: number): void {
+    if (!Number.isFinite(rate) || rate <= 0) return;
+    this.clock.setRate(rate);
+    this.rate = rate;
   }
 
   // ---- Controles de sesión (RF-07) ----
@@ -127,7 +138,9 @@ export class PracticeEngine {
     if (!group) return;
 
     // Pulsaciones demasiado adelantadas se ignoran (no cuentan como error).
-    const msToGroup = (group.time - this.clock.getTime()) * 1000;
+    const time = this.clock.getTime();
+    if (this.countInRemaining(time) > 0) return;
+    const msToGroup = (group.time - time) * 1000 / this.rate;
     if (msToGroup > this.earlyWindowMs) return;
 
     this.expireChordWindow(timestamp);
@@ -150,9 +163,11 @@ export class PracticeEngine {
   getSnapshot(): EngineSnapshot {
     const group = this.groups[this.index] ?? null;
     const matchedMidis = [...this.matched.keys()].sort((a, b) => a - b);
+    const time = this.clock.getTime();
+    const countInBeats = this.state === "idle" ? 0 : this.countInRemaining(time);
     return {
       state: this.state,
-      time: this.clock.getTime(),
+      time,
       groupIndex: this.index,
       totalGroups: this.groups.length,
       completedNotes: this.completedNotes,
@@ -162,6 +177,7 @@ export class PracticeEngine {
       currentGroup: group,
       pendingMidis: group ? group.midis.filter((m) => !this.matched.has(m)) : [],
       matchedMidis,
+      ...(countInBeats > 0 ? { countInBeats } : {}),
     };
   }
 
@@ -184,8 +200,16 @@ export class PracticeEngine {
   private arm(): void {
     const first = this.groups[0];
     // Evita esperar un silencio largo antes de la primera nota.
-    this.clock.seek(first ? Math.max(0, first.time - this.leadInSec) : 0);
+    let start = first ? Math.max(0, first.time - this.leadInSec) : 0;
+    if (first && this.countInBeatSec > 0) start = first.time - COUNT_IN_BEATS * this.countInBeatSec;
+    this.clock.seek(start);
     this.clock.setCeiling(first ? first.time : Infinity);
+  }
+
+  private countInRemaining(time: number): number {
+    const first = this.groups[0];
+    if (!first || this.index !== 0 || this.countInBeatSec === 0) return 0;
+    return Math.max(0, Math.min(COUNT_IN_BEATS, Math.ceil((first.time - time) / this.countInBeatSec - 1e-9)));
   }
 
   private completeGroup(group: NoteGroup): void {

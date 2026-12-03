@@ -32,6 +32,7 @@ import type { ParsedSong } from "./midiFile";
 import { MidiInput } from "./midiInput";
 import type { StatusKind } from "./midiInput";
 import { noteName } from "./noteNames";
+import { PracticeReport } from "./practiceReport";
 import { PracticeSection } from "./practiceSection";
 import { registerServiceWorker } from "./pwa";
 import { Stage } from "./stage";
@@ -71,6 +72,13 @@ const els = {
   mode: $<HTMLSelectElement>("mode"),
   play: $<HTMLButtonElement>("play"),
   restart: $<HTMLButtonElement>("restart"),
+  practiceSpeedControl: $("practiceSpeedControl"),
+  practiceSpeed: $<HTMLSelectElement>("practiceSpeed"),
+  practiceCountIn: $<HTMLInputElement>("practiceCountIn"),
+  countInDisplay: $("countInDisplay"),
+  practiceReport: $("practiceReport"),
+  practiceReportTotals: $("practiceReportTotals"),
+  practiceReportPassages: $("practiceReportPassages"),
   fingeringControls: $("fingeringControls"),
   editFingering: $<HTMLButtonElement>("editFingering"),
   showFingering: $<HTMLInputElement>("showFingering"),
@@ -106,6 +114,8 @@ const STATE_LABEL: Record<EngineState, string> = {
 };
 
 const stage = new Stage(els.canvas);
+const practiceOptions = $<HTMLDetailsElement>("practiceOptions");
+const practiceOptionsTitle = $("practiceOptionsTitle");
 const practiceSectionView = $("practiceSection");
 const practiceSection = new PracticeSection(
   $<HTMLSelectElement>("practiceScope"),
@@ -139,6 +149,9 @@ let fingerings = visibleFingering(songFingering);
 let playableNotes: readonly NoteEvent[] = [];
 let editorNotes: NoteEvent[] = [];
 let editingNote: { time: number; id: string } | null = null;
+const practiceReport = new PracticeReport();
+let practiceRate = 1;
+let lastCountInBeat = 0;
 
 // ---------- Mensajes ----------
 
@@ -177,6 +190,7 @@ function loadSong(next: ParsedSong, songKey: string): void {
   fingerings = visibleFingering(songFingering);
   song = next;
   practiceSection.reset();
+  els.practiceCountIn.checked = false;
   programByTrack.clear();
   for (const t of next.tracks) programByTrack.set(t.index, t.program);
   selectedTracks.clear();
@@ -399,6 +413,7 @@ function renderTracks(): void {
 
 function rebuildEngine(): void {
   closeFingeringEditor();
+  resetPracticeFeedback();
   unsubscribe?.();
   unsubscribe = null;
   engine = null;
@@ -423,16 +438,29 @@ function rebuildEngine(): void {
     audio.setUserPrograms([]);
     audio.setBacking(buildListenBacking());
   } else {
-    const practice = new PracticeEngine(sessionNotes, { repeat: section?.repeat });
+    const practice = new PracticeEngine(sessionNotes, {
+      repeat: section?.repeat,
+      leadInSec: section ? 0 : undefined,
+      countInBeatSec: section && els.practiceCountIn.checked ? 60 / (song.bpm ?? 120) : undefined,
+    });
+    practice.setRate(practiceRate);
     next = practice;
     audio.setUserPrograms([...selectedTracks].map((i) => programByTrack.get(i) ?? 0));
     const backing = buildBacking(sessionOmitted);
     audio.setBacking(section ? backing.filter(inSection) : backing);
     unsubscribe = practice.subscribe((ev) => {
+      practiceReport.record(ev);
+      if (ev.type === "groupCompleted" && ev.group.index === practice.groups.length - 1) {
+        practiceReport.laps++;
+        showPracticeReport(Boolean(section?.repeat), practice.totalNotes);
+      }
       if (ev.type === "noteMatched") {
         // La tecla acertada suena con el instrumento de su pista (máx. 3 s).
         for (const n of ev.group.notes) {
-          if (n.midi === ev.midi) audio.playUser(playable(n, programByTrack.get(n.track ?? -1) ?? 0, false, 3));
+          if (n.midi === ev.midi) {
+            const note = playable(n, programByTrack.get(n.track ?? -1) ?? 0, false);
+            audio.playUser({ ...note, duration: Math.min(note.duration / practiceRate, 3) });
+          }
         }
       } else if (ev.type === "wrongNote") wrongUntil.set(ev.midi, performance.now() + 350);
       else if (ev.type === "loopRestarted") {
@@ -459,7 +487,10 @@ function rebuildEngine(): void {
 
 function updateModeControls(): void {
   els.mode.value = mode;
+  practiceOptions.hidden = !song;
+  practiceOptionsTitle.textContent = mode === "listen" ? "Pistas de la canción" : "Opciones de práctica";
   practiceSectionView.hidden = mode !== "practice" || !song;
+  els.practiceSpeedControl.hidden = mode !== "practice" || !song;
   els.progress.hidden = mode === "listen";
   els.seek.hidden = mode !== "listen";
   els.seek.disabled = mode !== "listen" || !song;
@@ -525,6 +556,10 @@ els.demo.addEventListener("click", () => {
 });
 
 // ---------- Digitación ----------
+
+practiceOptions.addEventListener("toggle", () => {
+  if (!practiceOptions.open && editingNote) closeFingeringEditor();
+});
 
 function closeFingeringEditor(): void {
   editingNote = null;
@@ -851,8 +886,14 @@ els.play.addEventListener("click", () => {
   audio.unlock();
   togglePlay();
 });
+els.practiceSpeed.addEventListener("change", () => {
+  practiceRate = Number(els.practiceSpeed.value);
+  if (engine instanceof PracticeEngine) engine.setRate(practiceRate);
+});
+els.practiceCountIn.addEventListener("change", rebuildEngine);
 els.restart.addEventListener("click", () => {
   closeFingeringEditor();
+  resetPracticeFeedback();
   engine?.reset();
   audio.seek(engine?.getSnapshot().time ?? 0);
   pressed.clear();
@@ -923,11 +964,19 @@ function syncView(): void {
   for (const v of els.practiceViews) v.hidden = wantHelp;
   if (wantHelp) {
     const section = location.hash === "#ayuda" ? null : document.getElementById(location.hash.slice(1));
-    if (section) section.scrollIntoView();
-    else els.help.scrollTop = 0;
+    if (section instanceof HTMLDetailsElement) {
+      section.open = true;
+      section.scrollIntoView({ block: "start" });
+    } else {
+      els.help.scrollTop = 0;
+    }
   }
 }
 window.addEventListener("hashchange", syncView);
+document.addEventListener("click", (event) => {
+  const link = event.target instanceof Element ? event.target.closest("a") : null;
+  if (link?.hash.startsWith("#ayuda") && link.hash === location.hash) syncView();
+});
 syncView();
 
 // Al ocultar la pestaña se pausa para no perder el compás.
@@ -935,11 +984,45 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden && engine) {
     const s = engine.getSnapshot().state;
     if (s === "running" || s === "waiting") engine.pause();
-    audio.tick("paused", engine.getSnapshot().time, null);
+    audio.tick("paused", engine.getSnapshot().time, null, mode === "practice" ? practiceRate : 1);
   }
 });
 
 // ---------- Progreso y errores (RF-08) ----------
+
+function resetPracticeFeedback(): void {
+  practiceReport.reset();
+  els.practiceReport.hidden = true;
+  lastCountInBeat = 0;
+  els.countInDisplay.hidden = true;
+}
+
+function showPracticeReport(repeat: boolean, notesPerLap: number): void {
+  const { laps, wrong, timeouts } = practiceReport;
+  const rounds = repeat ? `Vueltas completas: ${laps} · ` : "";
+  els.practiceReportTotals.textContent =
+    `${rounds}Notas completadas: ${laps * notesPerLap} · Teclas equivocadas: ${wrong} · Acordes fuera de tiempo: ${timeouts}`;
+  const passages = practiceReport.hardestPassages().map(({ from, to, wrong, timeouts }) => {
+    const item = document.createElement("li");
+    const time = from === to ? `${from.toFixed(2)} s` : `${from.toFixed(2)}–${to.toFixed(2)} s`;
+    const failures = wrong + timeouts;
+    item.textContent = `${time} · ${failures} ${failures === 1 ? "fallo" : "fallos"}`;
+    return item;
+  });
+  els.practiceReportPassages.replaceChildren(...passages);
+  els.practiceReportPassages.hidden = passages.length === 0;
+  els.practiceReport.hidden = false;
+}
+
+function updateCountIn(snap: EngineSnapshot | null): void {
+  const beat = snap?.countInBeats ?? 0;
+  els.countInDisplay.hidden = beat === 0 || snap?.state !== "running";
+  if (beat === lastCountInBeat || (beat > 0 && snap?.state !== "running")) return;
+  lastCountInBeat = beat;
+  if (beat === 0) return;
+  els.countInDisplay.textContent = String(beat);
+  audio.playUser({ midi: 37, time: snap?.time ?? 0, duration: 0.07, velocity: beat === 4 ? 0.65 : 0.4, program: 0, percussion: true });
+}
 
 const last = { state: "", done: "", errors: "", pct: -1, expected: "", play: "" };
 
@@ -951,7 +1034,8 @@ function setText(el: HTMLElement, key: keyof typeof last, value: string): void {
 
 function updatePanel(snap: EngineSnapshot | null): void {
   const state = snap?.state ?? "idle";
-  setText(els.state, "state", STATE_LABEL[state]);
+  const counting = state === "running" && Boolean(snap?.countInBeats);
+  setText(els.state, "state", counting ? "Cuenta de entrada" : STATE_LABEL[state]);
   setText(els.done, "done", snap ? `${snap.completedNotes} / ${snap.totalNotes}` : "0 / 0");
   setText(els.errors, "errors", String(snap?.errors ?? 0));
   els.errors.classList.toggle("has-errors", (snap?.errors ?? 0) > 0);
@@ -965,7 +1049,7 @@ function updatePanel(snap: EngineSnapshot | null): void {
   }
 
   let expected = "—";
-  if (mode === "practice" && snap && (state === "running" || state === "waiting")) {
+  if (mode === "practice" && snap && !counting && (state === "running" || state === "waiting")) {
     expected = snap.pendingMidis.map(noteName).join(" · ") || "—";
   } else if (state === "paused") expected = "En pausa";
   else if (state === "finished") expected = "¡Listo!";
@@ -997,8 +1081,9 @@ function frame(now: number): void {
   const snap = engine?.getSnapshot() ?? null;
   if (snap) {
     const ceiling = mode === "practice" ? snap.currentGroup?.time ?? null : null;
-    audio.tick(snap.state, snap.time, ceiling);
+    audio.tick(snap.countInBeats ? "idle" : snap.state, snap.time, ceiling, mode === "practice" ? practiceRate : 1);
   }
+  updateCountIn(snap);
   for (const [midi, until] of wrongUntil) if (until <= now) wrongUntil.delete(midi);
   const visibleFingerings = mode === "practice" && (editingNote || els.showFingering.checked) ? fingerings : null;
   stage.render(snap, pressed, wrongUntil, now, visibleFingerings, editingNote);

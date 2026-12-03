@@ -45,6 +45,7 @@ export class BackingScheduler {
   private cursor = 0;
   private lastTime = -Infinity;
   private sounding = false;
+  private rate = 1;
 
   constructor(notes: readonly PlayableNote[], sink: BackingSink) {
     this.notes = [...notes].sort((a, b) => a.time - b.time);
@@ -56,29 +57,37 @@ export class BackingScheduler {
    * @param time tiempo musical actual (segundos)
    * @param ceiling tiempo de la nota pendiente, o null si no hay (canción terminada)
    */
-  tick(state: EngineState, time: number, ceiling: number | null): void {
+  tick(state: EngineState, time: number, ceiling: number | null, rate = 1): void {
+    if (rate !== this.rate) {
+      this.rate = rate;
+      this.requeueFuture(time);
+    }
     if (state === "running" || state === "waiting") {
       if (time < this.lastTime - EPS) this.cursor = this.firstAtOrAfter(time - EPS);
-      const horizon = Math.min(time + LOOKAHEAD_SEC, ceiling ?? Infinity);
+      const horizon = Math.min(time + LOOKAHEAD_SEC * rate, ceiling ?? Infinity);
       while (this.cursor < this.notes.length) {
         const note = this.notes[this.cursor]!;
         if (note.time > horizon + EPS) break;
         this.cursor++;
-        const delay = note.time - time;
+        const delay = (note.time - time) / rate;
         if (delay < -LATE_SEC) continue;
-        this.sink.play(note, Math.max(0, delay));
+        this.sink.play(rate === 1 ? note : { ...note, duration: note.duration / rate }, Math.max(0, delay));
         this.sounding = true;
       }
     } else if (state === "paused") {
       // Lo que estaba programado hacia delante no llegó a sonar: se vuelve a programar al reanudar.
-      this.cursor = Math.min(this.cursor, this.firstAfter(time + EPS));
-      this.silence();
+      this.requeueFuture(time);
     } else if (state === "idle") {
       this.cursor = this.firstAtOrAfter(time - EPS);
       this.silence();
     }
     // "finished": las últimas notas terminan de sonar solas.
     this.lastTime = time;
+  }
+
+  private requeueFuture(time: number): void {
+    this.cursor = Math.min(this.cursor, this.firstAfter(time + EPS));
+    this.silence();
   }
 
   seek(time: number): void {

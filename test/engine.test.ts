@@ -69,6 +69,55 @@ describe("Repetición A–B", () => {
   });
 });
 
+describe("Velocidad y cuenta de entrada", () => {
+  it("cambia la velocidad sin saltar en la canción y sigue esperando la nota", () => {
+    const time = fakeTime();
+    const engine = new PracticeEngine([n(60, 0), n(64, 2)], { now: time.now });
+    engine.start();
+    engine.noteOn(60);
+    time.advance(500);
+    engine.setRate(0.5);
+    assert.equal(engine.getSnapshot().time, 0.5);
+    time.advance(2000);
+    assert.equal(engine.getSnapshot().time, 1.5);
+    engine.noteOn(64);
+    assert.equal(engine.getSnapshot().completedNotes, 1);
+    time.advance(2000);
+    engine.update();
+    assert.equal(engine.getSnapshot().state, "waiting");
+    assert.equal(engine.getSnapshot().time, 2);
+    engine.noteOn(64);
+    assert.equal(engine.getSnapshot().state, "finished");
+  });
+
+  it("hace cuatro pulsos desde el inicio, congela al pausar y vuelve a contar al repetir", () => {
+    const time = fakeTime();
+    const engine = new PracticeEngine([n(60, 0)], { now: time.now, countInBeatSec: 0.5, repeat: true });
+    engine.setRate(0.5);
+    engine.start();
+    assert.equal(engine.getSnapshot().time, -2);
+    assert.equal(engine.getSnapshot().countInBeats, 4);
+    time.advance(1000);
+    engine.pause();
+    time.advance(700);
+    assert.equal(engine.getSnapshot().countInBeats, 3);
+    engine.resume();
+    time.advance(2900);
+    engine.noteOn(60);
+    engine.noteOn(63);
+    assert.equal(engine.getSnapshot().completedNotes, 0);
+    assert.equal(engine.getSnapshot().errors, 0);
+    time.advance(100);
+    engine.update();
+    assert.equal(engine.getSnapshot().countInBeats, undefined);
+    assert.equal(engine.getSnapshot().state, "waiting");
+    engine.noteOn(60);
+    time.advance(1000);
+    engine.update();
+    assert.equal(engine.getSnapshot().countInBeats, 4);
+  });
+});
+
 describe("groupNotes", () => {
   it("agrupa notas dentro de la tolerancia en un acorde", () => {
     const g = groupNotes([n(64, 1.01), n(60, 1.0), n(67, 1.02), n(72, 2.0)], 0.03);

@@ -129,28 +129,11 @@
         Abre un archivo .mid o prueba la canción de ejemplo para empezar.
       </p>
       <p id="adapt" class="adapt" hidden></p>
-      <div id="tracks" class="tracks" role="group" aria-label="Pistas a practicar"></div>
-      <details id="practiceSection" class="practice-section" hidden>
-        <summary>Tramo A–B</summary>
-        <div class="group">
-          <label class="mode-control" for="practiceScope">Alcance</label>
-          <select id="practiceScope">
-            <option value="song">Canción completa</option>
-            <option value="section">Tocar el tramo una vez</option>
-            <option value="repeat">Repetir A–B</option>
-          </select>
-          <div id="practiceBounds" class="group" hidden>
-            <label class="mode-control" for="practiceStart">A · Desde</label>
-            <select id="practiceStart"></select>
-            <label class="mode-control" for="practiceEnd">B · Hasta</label>
-            <select id="practiceEnd"></select>
-          </div>
-        </div>
-      </details>
     </section>
 
     <main class="stage" id="stageView">
       <canvas id="stage" aria-label="Notas de la canción y teclado de piano"></canvas>
+      <div id="countInDisplay" class="count-in" role="status" aria-label="Cuenta de entrada" hidden></div>
     </main>
 
     <footer class="panel" id="panelView">
@@ -164,52 +147,16 @@
         </label>
         <button id="play" class="btn primary" type="button" title="Inicia, pausa o reanuda (barra espaciadora)" disabled>Iniciar</button>
         <button id="restart" class="btn ghost" type="button" title="Vuelve al inicio de la canción" disabled>Reiniciar</button>
-        <div id="fingeringControls" class="group" hidden>
-          <button id="editFingering" class="btn ghost" type="button" aria-controls="fingeringEditor" aria-expanded="false">Editar digitación</button>
-          <label class="mode-control"><input id="showFingering" type="checkbox" checked /> Mostrar digitación</label>
-        </div>
+        <label id="practiceSpeedControl" class="mode-control" for="practiceSpeed" hidden>
+          <span>Velocidad</span>
+          <select id="practiceSpeed">
+            <option value="0.5">50 %</option>
+            <option value="0.75">75 %</option>
+            <option value="1" selected>100 %</option>
+          </select>
+        </label>
       </div>
 
-      <section id="fingeringEditor" class="fingering-editor" aria-label="Editar digitación" hidden>
-        <div class="group">
-          <label class="mode-control" for="fingeringNote">Nota</label>
-          <select id="fingeringNote"></select>
-          <label class="mode-control" for="fingeringHand">Mano</label>
-          <select id="fingeringHand">
-            <option value="right">Derecha</option>
-            <option value="left">Izquierda</option>
-          </select>
-          <label class="mode-control" for="fingeringFinger">Dedo</label>
-          <select id="fingeringFinger">
-            <option value="">Sin asignar</option>
-            <option value="1">1 · Pulgar</option>
-            <option value="2">2 · Índice</option>
-            <option value="3">3 · Medio</option>
-            <option value="4">4 · Anular</option>
-            <option value="5">5 · Meñique</option>
-          </select>
-          <button id="releaseFingering" class="btn ghost" type="button" hidden>Permitir sugerencia</button>
-        </div>
-        <p class="hint">Toca una nota descendente o selecciónala en la lista. Los cambios se guardan en este navegador.</p>
-        <div class="group fingering-generate">
-          <label class="mode-control" for="fingeringTrack">Pista</label>
-          <select id="fingeringTrack"></select>
-          <label class="mode-control" for="automaticHand">Mano para generar</label>
-          <select id="automaticHand">
-            <option value="right">Derecha</option>
-            <option value="left">Izquierda</option>
-          </select>
-          <label class="mode-control"><input id="fingeringFragment" type="checkbox" /> Solo un fragmento</label>
-          <div id="fingeringBounds" class="group" hidden>
-            <label class="mode-control" for="fingeringStart">Desde</label>
-            <select id="fingeringStart"></select>
-            <label class="mode-control" for="fingeringEnd">Hasta</label>
-            <select id="fingeringEnd"></select>
-          </div>
-          <button id="generateFingering" class="btn ghost" type="button">Generar digitación</button>
-        </div>
-        <p id="fingeringStatus" class="hint" role="status" hidden></p>
-      </section>
 
       <div class="progress-wrap" title="Porcentaje de notas completadas">
         <div
@@ -245,6 +192,80 @@
         <div title="Teclas equivocadas desde el inicio"><dt>Errores</dt><dd id="errors">0</dd></div>
         <div class="expected" title="Nota o acorde que debes tocar ahora"><dt>Toca</dt><dd id="expected">—</dd></div>
       </dl>
+      <section id="practiceReport" class="practice-report" aria-labelledby="practiceReportTitle" hidden>
+        <h2 id="practiceReportTitle">Resumen de práctica</h2>
+        <p id="practiceReportTotals"></p>
+        <ol id="practiceReportPassages" aria-label="Pasajes con más fallos" hidden></ol>
+      </section>
+      <details id="practiceOptions" class="practice-options" hidden>
+        <summary id="practiceOptionsTitle">Opciones de práctica</summary>
+        <div class="practice-options-body">
+          <h3>Pistas</h3>
+          <div id="tracks" class="tracks" role="group" aria-label="Pistas a practicar"></div>
+          <details id="practiceSection" class="practice-section" hidden>
+            <summary>Tramo A–B</summary>
+            <div class="group">
+              <label class="mode-control" for="practiceScope">Alcance</label>
+              <select id="practiceScope">
+                <option value="song">Canción completa</option>
+                <option value="section">Tocar el tramo una vez</option>
+                <option value="repeat">Repetir A–B</option>
+              </select>
+              <div id="practiceBounds" class="group" hidden>
+                <label class="mode-control" for="practiceStart">A · Desde</label>
+                <select id="practiceStart"></select>
+                <label class="mode-control" for="practiceEnd">B · Hasta</label>
+                <select id="practiceEnd"></select>
+                <label class="mode-control"><input id="practiceCountIn" type="checkbox" /> Cuenta de entrada (4 pulsos)</label>
+              </div>
+            </div>
+          </details>
+          <div id="fingeringControls" class="group" hidden>
+            <button id="editFingering" class="btn ghost" type="button" aria-controls="fingeringEditor" aria-expanded="false">Editar digitación</button>
+            <label class="mode-control"><input id="showFingering" type="checkbox" checked /> Mostrar digitación</label>
+          </div>
+          <section id="fingeringEditor" class="fingering-editor" aria-label="Editar digitación" hidden>
+            <div class="group">
+              <label class="mode-control" for="fingeringNote">Nota</label>
+              <select id="fingeringNote"></select>
+              <label class="mode-control" for="fingeringHand">Mano</label>
+              <select id="fingeringHand">
+                <option value="right">Derecha</option>
+                <option value="left">Izquierda</option>
+              </select>
+              <label class="mode-control" for="fingeringFinger">Dedo</label>
+              <select id="fingeringFinger">
+                <option value="">Sin asignar</option>
+                <option value="1">1 · Pulgar</option>
+                <option value="2">2 · Índice</option>
+                <option value="3">3 · Medio</option>
+                <option value="4">4 · Anular</option>
+                <option value="5">5 · Meñique</option>
+              </select>
+              <button id="releaseFingering" class="btn ghost" type="button" hidden>Permitir sugerencia</button>
+            </div>
+            <p class="hint">Toca una nota descendente o selecciónala en la lista. Los cambios se guardan en este navegador.</p>
+            <div class="group fingering-generate">
+              <label class="mode-control" for="fingeringTrack">Pista</label>
+              <select id="fingeringTrack"></select>
+              <label class="mode-control" for="automaticHand">Mano para generar</label>
+              <select id="automaticHand">
+                <option value="right">Derecha</option>
+                <option value="left">Izquierda</option>
+              </select>
+              <label class="mode-control"><input id="fingeringFragment" type="checkbox" /> Solo un fragmento</label>
+              <div id="fingeringBounds" class="group" hidden>
+                <label class="mode-control" for="fingeringStart">Desde</label>
+                <select id="fingeringStart"></select>
+                <label class="mode-control" for="fingeringEnd">Hasta</label>
+                <select id="fingeringEnd"></select>
+              </div>
+              <button id="generateFingering" class="btn ghost" type="button">Generar digitación</button>
+            </div>
+            <p id="fingeringStatus" class="hint" role="status" hidden></p>
+          </section>
+        </div>
+      </details>
     </footer>
 
     <section id="help" class="help" aria-labelledby="helpTitle" hidden>
@@ -257,22 +278,17 @@
           Tu práctica no se pierde al abrir la ayuda: se queda en pausa y puedes reanudarla al volver.
         </p>
 
-        <nav class="help-toc" aria-label="Contenido">
-          <a href="#ayuda-inicio">Primeros pasos</a>
-          <a href="#ayuda-controles">Controles</a>
-          <a href="#ayuda-modos">Modos de uso</a>
-          <a href="#ayuda-rango">Rango y calibración</a>
-          <a href="#ayuda-microfono">Micrófono</a>
-                    <a href="#ayuda-audio">Audio</a>
-          <a href="#ayuda-progreso">Progreso y errores</a>
-          <a href="#ayuda-problemas">Problemas</a>
-          <a href="#ayuda-faq">Preguntas frecuentes</a>
-                    <a href="#ayuda-instalar">Instalar y sin conexión</a>
-                              <a href="#ayuda-creditos">Créditos</a>
-        </nav>
+        <section class="help-start" aria-labelledby="quickStartTitle">
+          <h3 id="quickStartTitle">Tu primera práctica</h3>
+          <ol>
+            <li>Pulsa <strong>Canción de prueba</strong>.</li>
+            <li>En modo <strong>Practicar</strong>, pulsa <strong>Iniciar</strong>.</li>
+            <li>Cuando la canción se detenga, toca la tecla resaltada en el piano o en la pantalla.</li>
+          </ol>
+        </section>
 
-        <section id="ayuda-inicio">
-          <h3>Primeros pasos</h3>
+        <details id="ayuda-inicio" class="help-topic">
+          <summary>Conectar mi piano y abrir una canción</summary>
           <ol>
             <li>
               <strong>Conecta tu piano.</strong> Enciende tu teclado MIDI, conéctalo por USB y pulsa
@@ -284,7 +300,7 @@
               <code>.mid</code> o <code>.midi</code>. Si solo quieres probar, usa <em>Canción de prueba</em>.
             </li>
             <li>
-              <strong>Elige qué practicar.</strong> Marca las pistas que quieres tocar (por ejemplo, una por cada mano).
+              <strong>Elige qué practicar.</strong> Abre <em>Opciones de práctica</em> bajo el teclado y marca las pistas que quieres tocar (por ejemplo, una por cada mano).
             </li>
             <li>
               <strong>Pulsa <em>Iniciar</em>.</strong> Las notas caen hacia el teclado. Cuando llegan abajo, la canción
@@ -295,58 +311,10 @@
             Sin piano también puedes practicar con las teclas dibujadas en pantalla. Para reproducir la canción completa
             sin ninguna entrada, elige <em>Modo → Escuchar</em> y activa <em>Audio</em>: no necesitas conectar un piano.
           </p>
-        </section>
+        </details>
 
-        <section id="ayuda-controles">
-          <h3>Controles de la interfaz</h3>
-          <dl class="help-list">
-            <dt>Abrir MIDI</dt>
-            <dd></dd>Carga un archivo MIDI de tu computadora. Úsalo cada vez que quieras practicar otra canción.</dd>
-            <dt>Canción de prueba</dt>
-            <dd>Carga una canción corta incluida en la aplicación, para probar sin buscar un archivo.</dd>
-            <dt>Entrada de notas</dt>
-            <dd>Elige cómo tocas: <em>Teclado MIDI</em> o <em>Micrófono (experimental)</em>. Solo una entrada avanza la práctica a la vez.</dd>
-            <dt>Detener micrófono / Tolerancia del micrófono</dt>
-            <dd>Detener apaga el micrófono y vuelve al teclado MIDI. La tolerancia (en Ajustes) es cuánto puede desafinar la nota; si tu piano acústico está algo desafinado, usa «Amplia».</dd>
-            <dt>Conectar piano</dt>
-            <dd>Pide permiso al navegador para usar tu teclado MIDI. Solo hace falta una vez por sesión.</dd>
-            <dt>Lista de dispositivos</dt>
-            <dd>Muestra los teclados MIDI detectados. Cámbiala si tienes más de uno conectado.</dd>
-            <dt>Audio (casilla)</dt>
-            <dd>Activa o desactiva el sonido. En Practicar se habilita con un piano conectado; en Escuchar no hace falta.</dd>
-            <dt>Volumen (barra)</dt>
-            <dd>Sube o baja el volumen del audio de la canción. Se habilita cuando el audio está activado.</dd>
-            <dt>Ajustes</dt>
-            <dd>Abre un panel con el tamaño del teclado, la calibración y la última tecla detectada.</dd>
-            <dt>Tamaño del teclado (en Ajustes)</dt>
-            <dd>Indica cuántas teclas tiene tu piano (25, 37, 49, 61, 76 u 88). Úsalo para que la canción se adapte a tu piano.</dd>
-            <dt>Calibrar (en Ajustes)</dt>
-            <dd>Mide el rango exacto de tu piano. Úsalo si tu teclado no coincide con ninguno de los tamaños de la lista.</dd>
-            <dt>Última tecla detectada (en Ajustes)</dt>
-            <dd>Muestra la última tecla que pulsaste. Sirve para comprobar que el piano responde.</dd>
-            <dt>Pistas (casillas bajo el título)</dt>
-            <dd>En Practicar eligen qué partes vas a tocar; siempre debe quedar al menos una. En Escuchar se muestran y reproducen todas, y las casillas quedan deshabilitadas sin perder tu selección.</dd>
-            <dt>Modo</dt>
-            <dd>Practicar espera cada nota o acorde. Escuchar reproduce la canción completa sin esperar entradas. Cambiar de modo vuelve al inicio.</dd>
-            <dt>Digitación</dt>
-            <dd>En Practicar, abre Editar digitación, elige una nota, una mano y un dedo. Los números del 1 al 5 van del pulgar al meñique. Los números de la mano izquierda tienen fondo morado y los de la derecha, azul. Elige Sin asignar para borrar un número.</dd>
-            <dt>Digitación automática</dt>
-            <dd>En el editor, elige la pista y una mano. Generar digitación propone dedos para melodías y acordes tocables con esa mano. Si la pista alterna manos, activa Solo un fragmento, elige Desde y Hasta y genera cada tramo con la mano correspondiente. Las correcciones y los borrados manuales tienen prioridad. Usa Permitir sugerencia para volver a aceptar la digitación automática en una nota.</dd>
-            <dt>Iniciar / Pausar / Reanudar</dt>
-            <dd>Controla la práctica o la reproducción. También funciona la barra espaciadora.</dd>
-            <dt>Reiniciar</dt>
-            <dd>Vuelve al inicio. En Practicar también borra el progreso y los errores.</dd>
-            <dt>Tramo A–B</dt>
-            <dd>En Practicar, abre Tramo A–B debajo de las pistas. Selecciona Tocar el tramo una vez o Repetir A–B, elige la primera y la última nota o acorde, y pulsa Iniciar. La repetición vuelve a A después de tocar B correctamente.</dd>
-            <dt>Posición (barra en Escuchar)</dt>
-            <dd>Cambia la posición temporal de la canción durante la reproducción o la pausa. En Practicar la barra sigue mostrando las notas completadas y no se puede arrastrar.</dd>
-            <dt>Ayuda</dt>
-            <dd>Abre esta guía. Con <em>Volver a la práctica</em> regresas donde estabas.</dd>
-          </dl>
-        </section>
-
-        <section id="ayuda-modos">
-          <h3>Modos de uso</h3>
+        <details id="ayuda-modos" class="help-topic">
+          <summary>Elegir entre practicar y escuchar</summary>
           <ul>
             <li><strong>Practicar:</strong> la canción se detiene en cada nota o acorde hasta que tocas las teclas correctas.</li>
             <li><strong>Escuchar:</strong> reproduce todas las pistas de principio a fin, sin esperar MIDI, micrófono ni teclado visual. Puedes pausar, reanudar, reiniciar y cambiar la posición.</li>
@@ -369,10 +337,45 @@
             </li>
             <li>Si pulsas una tecla mucho antes de que llegue su nota (más de 0,2 s), se ignora y no cuenta como error.</li>
           </ul>
-        </section>
+        </details>
 
-        <section id="ayuda-rango">
-          <h3>Rango del teclado y calibración</h3>
+        <details id="ayuda-tramos" class="help-topic">
+          <summary>Repetir un pasaje</summary>
+          <ol>
+            <li>En <em>Opciones de práctica</em>, marca las pistas que quieres tocar y abre <em>Tramo A–B</em> debajo de ellas.</li>
+            <li>En <em>Alcance</em>, elige <em>Tocar el tramo una vez</em> o <em>Repetir A–B</em>. Indica la primera nota o acorde en <em>A · Desde</em> y el último en <em>B · Hasta</em>. Ambos se incluyen.</li>
+            <li>Antes de pulsar <em>Iniciar</em>, puedes activar <em>Cuenta de entrada (4 pulsos)</em>. Verás la cuenta antes de tocar y al empezar cada vuelta. Los pulsos suenan si <em>Audio</em> está activo.</li>
+          </ol>
+          <p>Al acertar B, el modo de repetición vuelve a A. Para practicar desde el principio y seguir hasta el final, elige <em>Canción completa</em>.</p>
+          <p>El control <em>Velocidad</em>, junto a <em>Reiniciar</em>, permite practicar al 50 %, 75 % o 100 %. Puedes ajustarlo durante la práctica sin perder la posición. La canción sigue esperando las teclas correctas.</p>
+        </details>
+
+        <details id="ayuda-digitacion" class="help-topic">
+          <summary>Ver qué dedo usar</summary>
+          <p>Abre <em>Opciones de práctica</em> bajo el teclado y pulsa <em>Editar digitación</em>. Elige una nota en la lista o tócala en la zona de notas descendentes. Asigna la mano y el dedo o elige <em>Sin asignar</em> para quitarlo.</p>
+          <p>Las indicaciones van del 1 (pulgar) al 5 (meñique). El fondo es morado para la mano izquierda y azul para la derecha. Si el número queda al lado de una nota corta o estrecha, la línea indica a cuál pertenece. Usa <em>Mostrar digitación</em> para ocultar o mostrar los números mientras practicas.</p>
+          <p>Para obtener sugerencias, selecciona la pista y <em>Mano para generar</em>, y pulsa <em>Generar digitación</em>. Puedes usar <em>Solo un fragmento</em> y elegir <em>Desde</em> y <em>Hasta</em> si la mano cambia a lo largo de una pista. Si un pasaje supera el alcance que admite el generador, puedes editarlo a mano.</p>
+          <p>Al volver a generar, se respetan tus correcciones y borrados. Elige <em>Permitir sugerencia</em> si quieres que la aplicación vuelva a proponer un dedo para esa nota.</p>
+        </details>
+
+        <details id="ayuda-progreso" class="help-topic">
+          <summary>Entender mi progreso y mis errores</summary>
+          <ul>
+            <li><strong>Barra de progreso:</strong> en Practicar, porcentaje de notas completadas; en Escuchar, posición sobre la duración total y control de búsqueda.</li>
+            <li><strong>Notas:</strong> en Practicar, notas completadas de la canción o del tramo, según las pistas elegidas. En Escuchar, notas cuyo inicio ya alcanzó el reloj (sin contar las omitidas).</li>
+            <li><strong>Errores:</strong> veces que pulsaste una tecla incorrecta. La tecla se marca en rojo un instante.</li>
+            <li><strong>Toca:</strong> la nota o acorde que debes tocar ahora; también se resalta en el teclado.</li>
+            <li>
+              <strong>Estado:</strong> <em>Listo</em> (sin empezar), <em>Reproduciendo</em> (las notas avanzan),
+              <em>Cuenta de entrada</em>, <em>Esperando tu nota</em> (la canción espera), <em>En pausa</em> y <em>Completada</em>.
+            </li>
+            <li>La práctica se pausa sola si cambias de pestaña, abres la ayuda o inicias la calibración.</li>
+          </ul>
+          <p>El <strong>Resumen de práctica</strong> aparece al terminar la canción, el tramo o una vuelta. Muestra las notas completadas, las teclas equivocadas y los acordes que superaron el tiempo para pulsar todas sus teclas. Si hubo fallos, indica los segundos de los pasajes con más fallos. En repetición, el progreso en la barra empieza de nuevo en A y el resumen acumula los resultados de la sesión.</p>
+        </details>
+
+        <details id="ayuda-rango" class="help-topic">
+          <summary>Adaptar las notas a mi teclado</summary>
           <p>
             Los pianos tienen distinto número de teclas y algunas canciones usan notas que tu teclado no tiene. Para
             esto, elige tu tamaño en <em>Ajustes</em> o usa <em>Calibrar</em>.
@@ -394,12 +397,12 @@
           </ul>
           <p>
             Las notas omitidas se dibujan en rojo tenue y las notas movidas de octava tienen un contorno blanco. Un
-            aviso sobre las pistas resume cuántas notas se movieron u omitieron.
+            aviso bajo el título de la canción resume cuántas notas se movieron u omitieron.
           </p>
-        </section>
+        </details>
 
-        <section id="ayuda-microfono">
-          <h3>Modo micrófono (experimental)</h3>
+        <details id="ayuda-microfono" class="help-topic">
+          <summary>Practicar con micrófono</summary>
           <p>
             Permite practicar con un piano acústico o digital sin conexión MIDI. Elige <em>Micrófono</em> en
             <em>Entrada de notas</em>; el navegador pedirá permiso para usar el micrófono en ese momento.
@@ -414,10 +417,10 @@
             <li>En este modo el audio de la canción está desactivado y el teclado MIDI no avanza la práctica.</li>
             <li>Para apagarlo, pulsa <em>Detener micrófono</em> o vuelve a <em>Teclado MIDI</em>.</li>
           </ul>
-        </section>
+        </details>
 
-        <section id="ayuda-audio">
-          <h3>Audio de la canción</h3>
+        <details id="ayuda-audio" class="help-topic">
+          <summary>Configurar el audio</summary>
           <ul>
             <li>En <em>Practicar</em>, conecta un piano para habilitar <em>Audio</em>. Oirás el acompañamiento, la batería y tus notas acertadas; el acompañamiento espera contigo.</li>
             <li>En <em>Escuchar</em>, activa <em>Audio</em> sin conectar ningún piano. Suenan todas las pistas melódicas y la batería con sus alturas originales.</li>
@@ -432,25 +435,56 @@
               la batería siguen siendo sonidos sintetizados, aproximaciones de los reales.
             </li>
           </ul>
-        </section>
+        </details>
 
-        <section id="ayuda-progreso">
-          <h3>Progreso y errores</h3>
-          <ul>
-            <li><strong>Barra de progreso:</strong> en Practicar, porcentaje de notas completadas; en Escuchar, posición sobre la duración total y control de búsqueda.</li>
-            <li><strong>Notas:</strong> en Practicar, notas completadas de las pistas elegidas; en Escuchar, notas cuyo inicio ya alcanzó el reloj (sin contar las omitidas).</li>
-            <li><strong>Errores:</strong> veces que pulsaste una tecla incorrecta. La tecla se marca en rojo un instante.</li>
-            <li><strong>Toca:</strong> la nota o acorde que debes tocar ahora; también se resalta en el teclado.</li>
-            <li>
-              <strong>Estado:</strong> <em>Listo</em> (sin empezar), <em>Reproduciendo</em> (las notas avanzan),
-              <em>Esperando tu nota</em> (la canción espera), <em>En pausa</em> y <em>Completada</em>.
-            </li>
-            <li>La práctica se pausa sola si cambias de pestaña, abres la ayuda o inicias la calibración.</li>
-          </ul>
-        </section>
+        <details id="ayuda-controles" class="help-topic">
+          <summary>Consultar los controles</summary>
+          <dl class="help-list">
+            <dt>Abrir MIDI</dt>
+            <dd>Carga un archivo MIDI de tu computadora. Úsalo cada vez que quieras practicar otra canción.</dd>
+            <dt>Canción de prueba</dt>
+            <dd>Carga una canción corta incluida en la aplicación, para probar sin buscar un archivo.</dd>
+            <dt>Entrada de notas</dt>
+            <dd>Elige cómo tocas: <em>Teclado MIDI</em> o <em>Micrófono (experimental)</em>. Solo una entrada avanza la práctica a la vez.</dd>
+            <dt>Detener micrófono / Tolerancia del micrófono</dt>
+            <dd>Detener apaga el micrófono y vuelve al teclado MIDI. La tolerancia (en Ajustes) es cuánto puede desafinar la nota; si tu piano acústico está algo desafinado, usa «Amplia».</dd>
+            <dt>Conectar piano</dt>
+            <dd>Pide permiso al navegador para usar tu teclado MIDI. Solo hace falta una vez por sesión.</dd>
+            <dt>Lista de dispositivos</dt>
+            <dd>Muestra los teclados MIDI detectados. Cámbiala si tienes más de uno conectado.</dd>
+            <dt>Audio (casilla)</dt>
+            <dd>Activa o desactiva el sonido. En Practicar se habilita con un piano conectado; en Escuchar no hace falta.</dd>
+            <dt>Volumen (barra)</dt>
+            <dd>Sube o baja el volumen del audio de la canción. Se habilita cuando el audio está activado.</dd>
+            <dt>Ajustes</dt>
+            <dd>Abre un panel con el tamaño del teclado, la calibración y la última tecla detectada.</dd>
+            <dt>Tamaño del teclado (en Ajustes)</dt>
+            <dd>Indica cuántas teclas tiene tu piano (25, 37, 49, 61, 76 u 88). Úsalo para que la canción se adapte a tu piano.</dd>
+            <dt>Calibrar (en Ajustes)</dt>
+            <dd>Mide el rango exacto de tu piano. Úsalo si tu teclado no coincide con ninguno de los tamaños de la lista.</dd>
+            <dt>Última tecla detectada (en Ajustes)</dt>
+            <dd>Muestra la última tecla que pulsaste. Sirve para comprobar que el piano responde.</dd>
+            <dt>Pistas (en Opciones de práctica)</dt>
+            <dd>En Practicar eliges qué partes vas a tocar. Deja al menos una marcada. En Escuchar se reproducen todas las pistas y tu selección se conserva para cuando vuelvas a Practicar.</dd>
+            <dt>Modo</dt>
+            <dd>Practicar espera cada nota o acorde. Escuchar reproduce la canción completa sin esperar entradas. Cambiar de modo vuelve al inicio.</dd>
+            <dt>Iniciar / Pausar / Reanudar</dt>
+            <dd>Controla la práctica o la reproducción. También funciona la barra espaciadora.</dd>
+            <dt>Reiniciar</dt>
+            <dd>Vuelve al inicio de la canción o del tramo seleccionado. En Practicar reinicia el progreso, los errores y el resumen de la sesión.</dd>
+            <dt>Tramo A–B y velocidad</dt>
+            <dd>Consulta <a href="#ayuda-tramos">Práctica por tramos</a> para configurar el pasaje, el ritmo y la cuenta de entrada.</dd>
+            <dt>Editar digitación</dt>
+            <dd>Consulta <a href="#ayuda-digitacion">Digitación</a> para generar o corregir los dedos que aparecen sobre las notas.</dd>
+            <dt>Posición (barra en Escuchar)</dt>
+            <dd>Cambia la posición temporal de la canción durante la reproducción o la pausa. En Practicar la barra sigue mostrando las notas completadas y no se puede arrastrar.</dd>
+            <dt>Ayuda</dt>
+            <dd>Abre esta guía. Con <em>Volver a la práctica</em> regresas donde estabas.</dd>
+          </dl>
+        </details>
 
-        <section id="ayuda-problemas">
-          <h3>Solución de problemas</h3>
+        <details id="ayuda-problemas" class="help-topic">
+          <summary>Resolver un problema</summary>
           <dl class="help-list">
             <dt>No se detecta mi piano</dt>
             <dd>Usa Chrome o Edge en una computadora. Comprueba que el piano esté encendido y conectado por USB, acepta el permiso del navegador, pulsa <em>Conectar piano</em> otra vez y cierra otros programas que usen el piano.</dd>
@@ -464,10 +498,10 @@
             <dd>Revisa el tamaño del teclado en Ajustes o calibra de nuevo.</dd>
 
           </dl>
-        </section>
+        </details>
 
-        <section id="ayuda-faq">
-          <h3>Preguntas frecuentes</h3>
+        <details id="ayuda-faq" class="help-topic">
+          <summary>Preguntas frecuentes</summary>
           <dl class="help-list">
             <dt>¿Qué archivos puedo abrir?</dt>
             <dd>Archivos MIDI estándar con extensión <code>.mid</code> o <code>.midi</code>. Deben tener al menos una pista con notas melódicas. La batería no se practica: solo suena como acompañamiento.</dd>
@@ -477,12 +511,13 @@
             <dd>Para Escuchar solo necesitas un navegador moderno con Web Audio. Para Practicar con un piano físico, usa un navegador con Web MIDI y un teclado por USB; también puedes usar el micrófono (experimental) o el teclado en pantalla.</dd>
             <dt>¿Se envía mi archivo a algún servidor?</dt>
             <dd>No: el archivo se lee en tu navegador.</dd>
-            <dt>¿Se guarda mi progreso?</dt>
-            <dd>No. Solo se recuerda el rango de teclado de cada piano.</dd>
+            <dt>¿Qué se guarda en este navegador?</dt>
+            <dd>El rango de cada piano calibrado y la digitación por canción. Abre de nuevo el mismo archivo MIDI de tu equipo para recuperar sus asignaciones. El progreso y el resumen duran hasta que recargas o cierras la aplicación.</dd>
           </dl>
-        </section>
-        <section id="ayuda-instalar">
-          <h3>Instalar la aplicación y uso sin conexión</h3>
+        </details>
+
+        <details id="ayuda-instalar" class="help-topic">
+          <summary>Instalar MIDICoach y usarlo sin conexión</summary>
           <p>
             Mi Piano se puede instalar en el ordenador como una aplicación más, con su propio icono y ventana.
             Funciona en Chrome y Edge, y la página debe abrirse por HTTPS (o desde <code>localhost</code>).
@@ -498,22 +533,21 @@
           </ol>
           <p><strong>Sin conexión.</strong> Después de abrirla una vez con internet, también puedes usarla sin conexión:</p>
           <ul>
-              <li>Disponible: abrir archivos MIDI de tu equipo, la canción de prueba, practicar, escuchar la canción completa, usar el teclado MIDI o el micrófono, la adaptación al teclado y esta ayuda.</li>
+            <li>Puedes abrir archivos MIDI de tu equipo, usar la canción de prueba y consultar esta ayuda. La práctica por tramos y la digitación funcionan en el navegador.</li>
             <li>
               El sonido de piano grabado se guarda la primera vez que activas el <em>Audio</em> con conexión. Si no lo
               has hecho, sin conexión el piano suena con el sonido básico.
             </li>
-            <li>Tu rango de teclado se recuerda en este navegador; la práctica y los archivos cargados no se guardan.</li>
           </ul>
           <p>
             <strong>Actualizaciones.</strong> Con conexión, la aplicación busca versiones nuevas al abrirla. Cuando
             hay una, te avisa y se usa al recargar la página o volver a abrir la aplicación; nunca se recarga sola
             en medio de una práctica.
           </p>
-        </section>
+        </details>
 
-        <section id="ayuda-creditos">
-          <h3>Créditos</h3>
+        <details id="ayuda-creditos" class="help-topic">
+          <summary>Consultar los créditos</summary>
           <p>
             Sonido de piano: <em>Salamander Grand Piano V3</em> de Alexander Holm
             (<a href="https://archive.org/details/SalamanderGrandPianoV3" target="_blank" rel="noopener">archive.org</a>),
@@ -521,7 +555,7 @@
             <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">Creative Commons Atribución 3.0 (CC BY 3.0)</a>.
             Se utilizan 30 grabaciones MP3 de la versión distribuida por Tone.js, con una sola capa de intensidad. Las notas intermedias se generan modificando la velocidad de reproducción. El autor original no avala ni respalda esta aplicación.
           </p>
-        </section>
+        </details>
       </article>
     </section>
 
