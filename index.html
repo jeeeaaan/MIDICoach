@@ -263,6 +263,17 @@
               </div>
               <button id="generateFingering" class="btn ghost" type="button">Generar digitación</button>
             </div>
+            <details id="repetitionOptions" hidden>
+              <summary>Copiar digitación a las repeticiones del tramo</summary>
+              <p class="hint">El patrón empieza en «Desde». Elige su última nota o acorde. Se buscarán repeticiones en la misma pista hasta «Hasta».</p>
+              <div class="group">
+                <label class="mode-control" for="patternEnd">Fin del patrón</label>
+                <select id="patternEnd"></select>
+                <button id="previewRepetitions" class="btn ghost" type="button">Ver repeticiones</button>
+                <button id="applyRepetitions" class="btn primary" type="button" hidden>Aplicar a las repeticiones</button>
+              </div>
+              <p id="repetitionPreview" class="hint" role="status" hidden></p>
+            </details>
             <p id="fingeringStatus" class="hint" role="status" hidden></p>
           </section>
         </div>
@@ -353,6 +364,7 @@
 
         <details id="ayuda-digitacion" class="help-topic">
           <summary>Ver qué dedo usar</summary>
+          <p>Para reutilizar una digitación, corrige la primera aparición del patrón y marca <em>Solo un fragmento</em>. En <em>Desde</em> elige el comienzo del patrón y en <em>Hasta</em> el final del tramo que quieres revisar. Abre <em>Copiar digitación a las repeticiones del tramo</em>, indica dónde termina la primera aparición y pulsa <em>Ver repeticiones</em>. La búsqueda compara las mismas notas y acordes en el mismo orden y con tiempos de entrada similares. Al aplicar, los cambios se guardan como manuales y se conservan las excepciones que ya editaste.</p>
           <p>Si una pista contiene las dos manos, elige <em>Ambas manos</em> en <em>Mano para generar</em>. Las sugerencias tienen en cuenta las teclas que siguen pulsadas y respetan tus asignaciones manuales.</p>
           <p>Abre <em>Opciones de práctica</em> bajo el teclado y pulsa <em>Editar digitación</em>. Elige una nota en la lista o tócala en la zona de notas descendentes. Asigna la mano y el dedo o elige <em>Sin asignar</em> para quitarlo.</p>
           <p>Las indicaciones van del 1 (pulgar) al 5 (meñique). El fondo es morado para la mano izquierda y azul para la derecha. Si el número queda al lado de una nota corta o estrecha, la línea indica a cuál pertenece. Usa <em>Mostrar digitación</em> para ocultar o mostrar los números mientras practicas.</p>

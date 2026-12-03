@@ -5,6 +5,7 @@ import type { MicState } from "./audio/micInput";
 import { SongAudio } from "./audio/songAudio";
 import { fingeringGroups, suggestBothHands, suggestFingering } from "./automaticFingering";
 import { demoSong } from "./demo";
+import { previewRepetitions } from "./fingeringRepetitions";
 import {
   DEMO_FINGERING_KEY,
   fingeringStorageKey,
@@ -95,6 +96,10 @@ const els = {
   fingeringStart: $<HTMLSelectElement>("fingeringStart"),
   fingeringEnd: $<HTMLSelectElement>("fingeringEnd"),
   fingeringStatus: $("fingeringStatus"),
+  repetitionOptions: $<HTMLDetailsElement>("repetitionOptions"),
+  patternEnd: $<HTMLSelectElement>("patternEnd"),
+  repetitionPreview: $("repetitionPreview"),
+  applyRepetitions: $<HTMLButtonElement>("applyRepetitions"),
   progress: $("progress"),
   seek: $<HTMLInputElement>("seek"),
   bar: $("bar"),
@@ -562,6 +567,9 @@ practiceOptions.addEventListener("toggle", () => {
 });
 
 function closeFingeringEditor(): void {
+  els.repetitionOptions.open = false;
+  els.repetitionOptions.hidden = true;
+  clearRepetitionPreview();
   editingNote = null;
   editorNotes = [];
   els.fingeringNote.replaceChildren();
@@ -601,6 +609,8 @@ function selectedFingeringTrackNotes(): NoteEvent[] {
 
 function updateFingeringBounds(): void {
   els.fingeringBounds.hidden = !els.fingeringFragment.checked;
+  clearRepetitionPreview();
+  els.repetitionOptions.hidden = !els.fingeringFragment.checked;
   if (!els.fingeringFragment.checked) return;
   const start = document.createDocumentFragment();
   const end = document.createDocumentFragment();
@@ -614,7 +624,52 @@ function updateFingeringBounds(): void {
   els.fingeringStart.replaceChildren(start);
   els.fingeringEnd.replaceChildren(end);
   els.fingeringEnd.selectedIndex = els.fingeringEnd.length - 1;
+  updatePatternBounds();
 }
+
+function clearRepetitionPreview(): void {
+  els.applyRepetitions.hidden = true;
+  els.repetitionPreview.hidden = true;
+}
+
+function updatePatternBounds(): void {
+  clearRepetitionPreview();
+  const oldEnd = els.patternEnd.value;
+  const from = els.fingeringStart.selectedIndex;
+  const to = els.fingeringEnd.selectedIndex;
+  const options = Array.from(els.fingeringStart.options).slice(Math.max(0, from), to + 1);
+  els.patternEnd.replaceChildren(...options.map(option => new Option(option.text, option.value)));
+  els.patternEnd.value = oldEnd;
+  if (els.patternEnd.selectedIndex < 0) els.patternEnd.selectedIndex = Math.min(2, options.length - 1);
+}
+
+els.fingeringStart.addEventListener("change", updatePatternBounds);
+els.fingeringEnd.addEventListener("change", updatePatternBounds);
+els.patternEnd.addEventListener("change", clearRepetitionPreview);
+
+function repetitionPlan() {
+  const groups = fingeringGroups(selectedFingeringTrackNotes(), {
+    start: Number(els.fingeringStart.value), end: Number(els.fingeringEnd.value),
+  });
+  return previewRepetitions(groups, Number(els.patternEnd.value), songFingering);
+}
+
+$("previewRepetitions").addEventListener("click", () => {
+  const { changed, matched, edits } = repetitionPlan();
+  els.repetitionPreview.textContent = els.patternEnd.selectedIndex < 0
+    ? "Elige un tramo con un final igual o posterior al inicio."
+    : `Repeticiones encontradas: ${matched}. Con cambios: ${changed}. Notas que se actualizarán: ${edits.size}.`;
+  els.repetitionPreview.hidden = false;
+  els.applyRepetitions.hidden = edits.size === 0;
+});
+
+els.applyRepetitions.addEventListener("click", () => {
+  if (els.applyRepetitions.hidden) return;
+  const { edits, changed } = repetitionPlan();
+  for (const [id, value] of edits) songFingering.manual.set(id, value);
+  persistFingering(`Repeticiones actualizadas: ${changed}. Notas cambiadas: ${edits.size}.`);
+  selectFingeringNote();
+});
 
 els.editFingering.addEventListener("click", () => {
   if (editingNote) {
@@ -659,6 +714,7 @@ function fingeringMessage(message: string): void {
 }
 
 function persistFingering(message = ""): void {
+  clearRepetitionPreview();
   fingerings = visibleFingering(songFingering);
   try {
     localStorage.setItem(fingeringKey, serializeSongFingering(songFingering));
