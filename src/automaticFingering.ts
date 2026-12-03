@@ -184,6 +184,131 @@ export function fingeringGroups(notes: readonly NoteEvent[], fragment?: Fingerin
   return fragment ? groups.filter((group) => group.time >= fragment.start && group.time <= fragment.end) : groups;
 }
 
+interface HandPosition {
+  sounding: readonly NoteEvent[];
+  center: number;
+  lastAttack: number;
+}
+
+interface HandSplit {
+  left: HandPosition;
+  right: HandPosition;
+  leftAttacks: NoteEvent[];
+  rightAttacks: NoteEvent[];
+  cost: number;
+  previous?: HandSplit;
+}
+
+const HAND_SEARCH_WIDTH = 12;
+
+function updateHandPosition(previous: HandPosition, attacks: NoteEvent[], time: number): HandPosition {
+  const sounding = previous.sounding.filter(note => note.time + note.duration > time + LEGATO_OVERLAP_SEC);
+  if (!attacks.length) return { ...previous, sounding };
+  sounding.push(...attacks);
+  const pitches = sounding.map(note => note.midi);
+  return { sounding, center: (Math.min(...pitches) + Math.max(...pitches)) / 2, lastAttack: time };
+}
+
+function handCost(previous: HandPosition, next: HandPosition, attacks: NoteEvent[], time: number): number {
+  if (!attacks.length) return 0;
+  const pitches = new Set(next.sounding.map(note => note.midi));
+  const span = Math.max(...pitches) - Math.min(...pitches);
+  const movement = Math.abs(next.center - previous.center);
+  const rest = time - previous.lastAttack;
+  // Favorece mantener la posición entre ataques cercanos y penaliza aperturas con teclas aún pulsadas.
+  return 0.13 * span + 1.4 * Math.max(0, span - 12) ** 2
+    + 12 * Math.max(0, pitches.size - FINGERS.length)
+    + movement * (0.08 + 0.5 * Math.max(0, 1 - rest / PHRASE_REST_SEC));
+}
+
+function splitHands(groups: NoteGroup[], fixed: ReadonlyMap<string, Fingering | null>): HandSplit[] {
+  let beam: HandSplit[] = [{
+    left: { sounding: [], center: 48, lastAttack: -Infinity },
+    right: { sounding: [], center: 67, lastAttack: -Infinity },
+    leftAttacks: [], rightAttacks: [], cost: 0,
+  }];
+  for (const group of groups) {
+    const free: NoteEvent[] = [];
+    const leftFixed: NoteEvent[] = [];
+    const rightFixed: NoteEvent[] = [];
+    for (const note of [...group.notes].sort((a, b) => a.midi - b.midi)) {
+      const hand = fixed.get(note.sourceId ?? "")?.hand;
+      if (hand === "left") leftFixed.push(note);
+      else if (hand === "right") rightFixed.push(note);
+      else free.push(note);
+    }
+    const candidates: HandSplit[] = [];
+    // Cada corte asigna las notas libres más graves a la izquierda. Los dedos manuales pueden cruzar el corte.
+    for (let cut = 0; cut <= free.length; cut++) {
+      if (cut > 0 && free[cut - 1].midi === free[cut]?.midi) continue;
+      const leftAttacks = [...leftFixed, ...free.slice(0, cut)];
+      const rightAttacks = [...rightFixed, ...free.slice(cut)];
+      for (const previous of beam) {
+        const left = updateHandPosition(previous.left, leftAttacks, group.time);
+        const right = updateHandPosition(previous.right, rightAttacks, group.time);
+        const crossing = left.sounding.length && right.sounding.length ? Math.max(0, left.center - right.center) : 0;
+        const cost = previous.cost + handCost(previous.left, left, leftAttacks, group.time)
+          + handCost(previous.right, right, rightAttacks, group.time) + 0.5 * crossing;
+        candidates.push({ left, right, leftAttacks, rightAttacks, cost, previous });
+      }
+    }
+    candidates.sort((a, b) => a.cost - b.cost);
+    const seen = new Set<string>();
+    beam = [];
+    for (const candidate of candidates) {
+      const key = [candidate.left, candidate.right].map(position => [
+        position.center, position.lastAttack,
+        ...position.sounding.map(note => `${note.midi}@${note.time + note.duration}`).sort(),
+      ].join(",")).join("|");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      beam.push(candidate);
+      if (beam.length === HAND_SEARCH_WIDTH) break;
+    }
+  }
+  const path: HandSplit[] = [];
+  for (let split: HandSplit | undefined = beam[0]; split?.previous; split = split.previous) path.push(split);
+  return path.reverse();
+}
+
+export function suggestBothHands(
+  notes: readonly NoteEvent[],
+  manual: ReadonlyMap<string, Fingering | null>,
+  fragment?: FingeringFragment,
+  previousSuggestions: ReadonlyMap<string, Fingering> = new Map(),
+): { suggestions: Map<string, Fingering>; skipped: number } {
+  const groups = fingeringGroups(notes);
+  const fixed = new Map(manual);
+  if (fragment) {
+    for (const note of notes) {
+      const id = note.sourceId;
+      if (!id || fixed.has(id) || note.time >= fragment.start || note.time + note.duration <= fragment.start) continue;
+      const previous = previousSuggestions.get(id);
+      if (previous) fixed.set(id, previous);
+    }
+  }
+  const path = splitHands(groups, fixed);
+  const forHand = (hand: Hand) => groups.flatMap((group, index) => {
+    const attacks = hand === "left" ? path[index].leftAttacks : path[index].rightAttacks;
+    return attacks.length ? [{ ...group, notes: attacks }] : [];
+  });
+  const left = solveHand(forHand("left"), "left", fixed);
+  const right = solveHand(forHand("right"), "right", fixed);
+  const all = new Map([...left.suggestions, ...right.suggestions]);
+  const suggestions = new Map<string, Fingering>();
+  let skipped = 0;
+  for (const group of groups) {
+    if (fragment && (group.time < fragment.start || group.time > fragment.end)) continue;
+    for (const note of group.notes) {
+      const id = note.sourceId ?? "";
+      const suggestion = all.get(id);
+      if (suggestion) suggestions.set(id, suggestion);
+      else if (!manual.has(id)) skipped++;
+    }
+  }
+  return { suggestions, skipped };
+}
+
 /** Genera propuestas para una mano sobre las notas ya adaptadas al teclado. */
 export function suggestFingering(
   notes: readonly NoteEvent[],
@@ -192,14 +317,24 @@ export function suggestFingering(
   fragment?: FingeringFragment,
   previousSuggestions: ReadonlyMap<string, Fingering> = new Map(),
 ): { suggestions: Map<string, Fingering>; skipped: number } {
-  const suggestions = new Map<string, Fingering>();
-  const groups = fingeringGroups(notes, fragment);
-  let phrase: MelodyNote[] = [];
-  let active = fragment ? notes.filter((note) => {
+  const active = fragment ? notes.filter((note) => {
     const id = note.sourceId ?? "";
     const fingering = manual.get(id) ?? previousSuggestions.get(id);
     return note.time < fragment.start && note.time + note.duration > fragment.start && fingering?.hand === hand;
   }) : [];
+  return solveHand(fingeringGroups(notes, fragment), hand, manual, active, previousSuggestions);
+}
+
+function solveHand(
+  groups: NoteGroup[],
+  hand: Hand,
+  manual: ReadonlyMap<string, Fingering | null>,
+  active: NoteEvent[] = [],
+  previousSuggestions: ReadonlyMap<string, Fingering> = new Map(),
+): { suggestions: Map<string, Fingering>; skipped: number } {
+  const suggestions = new Map<string, Fingering>();
+  const initialHeld = new Set(active);
+  let phrase: MelodyNote[] = [];
   let previousEnd = -Infinity;
   let skipped = 0;
 
@@ -224,7 +359,7 @@ export function suggestFingering(
       const held = active.map((note): ChordNote => {
         const id = note.sourceId ?? "";
         const fixed = (manual.get(id) ?? suggestions.get(id)
-          ?? (fragment && note.time < fragment.start ? previousSuggestions.get(id) : undefined))?.finger;
+          ?? (initialHeld.has(note) ? previousSuggestions.get(id) : undefined))?.finger;
         return { ...makeNote(note, id, hand, gap, fixed), held: true };
       });
       const chord = [...held, ...newNotes.map((note): ChordNote => ({ ...note, held: false }))];

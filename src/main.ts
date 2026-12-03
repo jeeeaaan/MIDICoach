@@ -3,7 +3,7 @@ import type { PlayableNote } from "./audio/backing";
 import { MicInput } from "./audio/micInput";
 import type { MicState } from "./audio/micInput";
 import { SongAudio } from "./audio/songAudio";
-import { fingeringGroups, suggestFingering } from "./automaticFingering";
+import { fingeringGroups, suggestBothHands, suggestFingering } from "./automaticFingering";
 import { demoSong } from "./demo";
 import {
   DEMO_FINGERING_KEY,
@@ -707,7 +707,9 @@ els.generateFingering.addEventListener("click", () => {
     return;
   }
 
-  const { suggestions, skipped } = suggestFingering(notes, hand, songFingering.manual, fragment, fingerings);
+  const { suggestions, skipped } = els.automaticHand.value === "both"
+    ? suggestBothHands(notes, songFingering.manual, fragment, fingerings)
+    : suggestFingering(notes, hand, songFingering.manual, fragment, fingerings);
   for (const group of fingeringGroups(notes, fragment)) {
     for (const note of group.notes) if (note.sourceId) songFingering.automatic.delete(note.sourceId);
   }
@@ -717,7 +719,7 @@ els.generateFingering.addEventListener("click", () => {
     songFingering.automatic.set(id, suggestion);
     if (!songFingering.manual.has(id)) applied++;
   }
-  const coverage = skipped > 0 ? ` Notas sin propuesta para esa mano: ${skipped}.` : "";
+  const coverage = skipped > 0 ? ` Notas sin propuesta: ${skipped}.` : "";
   persistFingering(`Sugerencias aplicadas: ${applied}.${coverage}`);
   selectFingeringNote();
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fingeringGroups, suggestFingering } from "../src/automaticFingering";
+import { fingeringGroups, suggestBothHands, suggestFingering } from "../src/automaticFingering";
 import { demoSong } from "../src/demo";
 import {
   DEMO_FINGERING, indexFingeringNotes, midiFingeringKey, parseFingering,
@@ -72,6 +72,31 @@ test("propaga un dedo manual compatible y conserva los cambios intencionales ent
   const conflicting = suggestFingering(notes, "left", manual).suggestions;
   assert.equal(conflicting.get("0:1")?.finger, 3);
   assert.equal(conflicting.get("0:4")?.finger, 2);
+});
+
+test("ambas manos separa una octava sostenida y un arpegio repetido en una sola pista", () => {
+  const arpeggio = melody([56, 61, 64, 56, 61, 64, 56, 61, 64]);
+  const bass = [37, 49].map(midi => ({ midi, time: 0, duration: 2.25, sourceId: String(midi) }));
+  const { suggestions, skipped } = suggestBothHands([...bass, ...arpeggio], new Map());
+  assert.equal(skipped, 0);
+  assert.deepEqual(bass.map(note => suggestions.get(note.sourceId)), [
+    { hand: "left", finger: 5 }, { hand: "left", finger: 1 },
+  ]);
+  assert.deepEqual(arpeggio.map(note => suggestions.get(note.sourceId!)),
+    [1, 3, 5, 1, 3, 5, 1, 3, 5].map(finger => ({ hand: "right", finger })));
+});
+
+test("ambas manos conserva la mano y el dedo de una tecla sostenida desde antes del fragmento", () => {
+  const notes = melody([48, 52, 67]);
+  notes[0].duration = 1;
+  notes[2].time = notes[1].time + 0.01;
+  const previous = new Map<string, Fingering>([["0:0", { hand: "left", finger: 3 }]]);
+  const manual = new Map<string, Fingering>([["0:1", { hand: "left", finger: 1 }]]);
+  const { suggestions, skipped } = suggestBothHands(notes, manual, { start: 0.25, end: 0.25 }, previous);
+  assert.equal(skipped, 0);
+  assert.deepEqual([...suggestions.keys()], ["0:1", "0:2"]);
+  assert.deepEqual(suggestions.get("0:1"), manual.get("0:1"));
+  assert.equal(suggestions.get("0:2")?.hand, "right");
 });
 
 test("usa la corrección vecina como restricción y conserva el dedo en notas repetidas", () => {
