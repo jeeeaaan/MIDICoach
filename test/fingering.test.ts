@@ -51,6 +51,29 @@ test("la escala de Do usa el paso del pulgar en ambas manos", () => {
   assert.deepEqual(notes.map((note) => left.get(note.sourceId!)?.finger), [5, 4, 3, 2, 1, 3, 2, 1]);
 });
 
+test("mantiene 1-3-5 desde el primer tresillo con la octava grave asignada a la izquierda", () => {
+  const notes = melody([56, 61, 64, 56, 61, 64, 56, 61, 64]);
+  const bass = [37, 49].map(midi => ({ midi, time: 0, duration: 3, sourceId: String(midi) }));
+  const manual = new Map<string, Fingering>([
+    ["37", { hand: "left", finger: 5 }], ["49", { hand: "left", finger: 1 }],
+  ]);
+  const { suggestions, skipped } = suggestFingering([...bass, ...notes], "right", manual);
+  assert.equal(skipped, 0);
+  assert.deepEqual(notes.map(n => suggestions.get(n.sourceId!)?.finger), [1, 3, 5, 1, 3, 5, 1, 3, 5]);
+});
+
+test("propaga un dedo manual compatible y conserva los cambios intencionales entre vueltas", () => {
+  const notes = melody([64, 60, 55, 64, 60, 55]);
+  const manual = new Map<string, Fingering>([["0:4", { hand: "left", finger: 2 }]]);
+  const first = suggestFingering(notes, "left", manual).suggestions;
+  assert.deepEqual(notes.slice(0, 3).map(n => first.get(n.sourceId!)), notes.slice(3).map(n => first.get(n.sourceId!)));
+  assert.equal(first.get("0:1")?.finger, 2);
+  manual.set("0:1", { hand: "left", finger: 3 });
+  const conflicting = suggestFingering(notes, "left", manual).suggestions;
+  assert.equal(conflicting.get("0:1")?.finger, 3);
+  assert.equal(conflicting.get("0:4")?.finger, 2);
+});
+
 test("usa la corrección vecina como restricción y conserva el dedo en notas repetidas", () => {
   const notes = melody([60, 60, 62, 64]);
   const manual = new Map<string, Fingering>([["0:1", { hand: "right", finger: 2 }]]);

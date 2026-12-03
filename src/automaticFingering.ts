@@ -55,6 +55,7 @@ function transitionCost(previous: MelodyNote, note: MelodyNote, from: Finger, to
 
 function solveMelody(notes: MelodyNote[], hand: Hand, output: Map<string, Fingering>): void {
   if (notes.length === 0) return;
+  fixRepeatedArpeggios(notes, hand);
 
   // Para cada nota y dedo guardamos el costo acumulado y el dedo anterior óptimo.
   let costs = FINGERS.map((finger) => placementCost(notes[0], finger) + Math.abs(finger - 3) * 0.03);
@@ -91,10 +92,12 @@ function solveChord(
   notes: ChordNote[],
   hand: Hand,
   suggestions: Map<string, Fingering>,
+  broken = false,
 ): boolean {
   if (notes.length > FINGERS.length || notes.some((note) => note.held && note.fixed === undefined)) return false;
   notes.sort((a, b) => a.position - b.position);
   if (notes.some((note, i) => i > 0 && note.position === notes[i - 1].position)) return false;
+  const wideArpeggio = broken && notes[notes.length - 1].position - notes[0].position >= 4;
 
   let bestCost = Infinity;
   let best: Finger[] = [];
@@ -117,9 +120,13 @@ function solveChord(
         return reach <= Math.min(7, limit);
       });
       if (!fits) continue;
-      const spacing = index ? note.position - notes[index - 1].position - (finger - previousFinger) : 0;
+      // En un arpegio la apertura entre pulgar e índice permite abarcar más teclas.
+      const thumbSpace = broken && previousFinger === 1 ? 1 : 0;
+      const spacing = index ? note.position - notes[index - 1].position - (finger - previousFinger) - thumbSpace : 0;
       chosen.push(finger);
-      place(index + 1, cost + placementCost(note, finger) + 0.7 * spacing ** 2 + 0.03 * Math.abs(finger - 3));
+      const edgeCost = wideArpeggio && ((index === 0 && finger !== 1) ||
+        (index === notes.length - 1 && finger !== 5)) ? 1 : 0;
+      place(index + 1, cost + placementCost(note, finger) + edgeCost + 0.7 * spacing ** 2 + 0.03 * Math.abs(finger - 3));
       chosen.pop();
     }
   }
@@ -130,6 +137,41 @@ function solveChord(
     if (!note.held) suggestions.set(note.id, { hand, finger: best[index] });
   });
   return true;
+}
+
+/** Fija una posición de mano para acordes desplegados que se repiten dentro de una frase. */
+function fixRepeatedArpeggios(notes: MelodyNote[], hand: Hand): void {
+  for (let start = 0; start + 5 < notes.length; start++) {
+    for (let period = 3; period <= 5 && start + 2 * period <= notes.length; period++) {
+      const shape = notes.slice(start, start + period);
+      const direction = Math.sign(shape[1].position - shape[0].position);
+      if (!direction || !shape.every((n, i) => !i || Math.sign(n.position - shape[i - 1].position) === direction)) continue;
+      let end = start + period;
+      while (end < notes.length && notes[end].position === shape[(end - start) % period].position) end++;
+      if (end - start < 2 * period) continue;
+
+      const chord = shape.map(note => ({ ...note, held: false }));
+      let compatible = true;
+      for (let i = start; i < end; i++) {
+        const finger = notes[i].fixed;
+        if (finger === undefined) continue;
+        const slot = chord[(i - start) % period];
+        if (slot.fixed !== undefined && slot.fixed !== finger) {
+          compatible = false;
+          break;
+        }
+        slot.fixed = finger;
+      }
+      const position = new Map<string, Fingering>();
+      if (compatible && solveChord(chord, hand, position, true)) {
+        for (let i = start; i < end; i++) {
+          notes[i].fixed = position.get(shape[(i - start) % period].id)!.finger;
+        }
+      }
+      start = end - 1;
+      break;
+    }
+  }
 }
 
 export interface FingeringFragment {
