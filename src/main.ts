@@ -85,6 +85,8 @@ const els = {
   showFingering: $<HTMLInputElement>("showFingering"),
   fingeringEditor: $("fingeringEditor"),
   fingeringNote: $<HTMLSelectElement>("fingeringNote"),
+  nextMissingFinger: $<HTMLButtonElement>("nextMissingFinger"),
+  missingFingerCount: $("missingFingerCount"),
   fingeringHand: $<HTMLSelectElement>("fingeringHand"),
   fingeringFinger: $<HTMLSelectElement>("fingeringFinger"),
   releaseFingering: $<HTMLButtonElement>("releaseFingering"),
@@ -153,6 +155,7 @@ let songFingering: SongFingering = readSongFingering(null, null, false);
 let fingerings = visibleFingering(songFingering);
 let playableNotes: readonly NoteEvent[] = [];
 let editorNotes: NoteEvent[] = [];
+let missingFingerIndices: number[] = [];
 let editingNote: { time: number; id: string } | null = null;
 const practiceReport = new PracticeReport();
 let practiceRate = 1;
@@ -596,6 +599,29 @@ function selectFingeringNote(): void {
   els.releaseFingering.hidden = !songFingering.manual.has(note.sourceId);
 }
 
+function refreshMissingFingers(): void {
+  const playable = new Set(playableNotes.map(note => note.sourceId));
+  missingFingerIndices = [];
+  for (const [index, note] of editorNotes.entries()) {
+    const id = note.sourceId;
+    if (id && playable.has(id) && !songFingering.manual.has(id) && !fingerings.has(id)) {
+      missingFingerIndices.push(index);
+    }
+  }
+  const count = missingFingerIndices.length;
+  els.nextMissingFinger.disabled = count === 0;
+  els.missingFingerCount.textContent = count === 1 ? "1 nota pendiente" : `${count} notas pendientes`;
+}
+
+els.nextMissingFinger.addEventListener("click", () => {
+  const current = els.fingeringNote.selectedIndex;
+  const next = missingFingerIndices.find(index => index > current) ?? missingFingerIndices[0];
+  if (next === undefined) return;
+  els.fingeringNote.selectedIndex = next;
+  selectFingeringNote();
+  els.fingeringFinger.focus();
+});
+
 function selectAutomaticHand(): void {
   const track = song?.tracks.find((item) => item.index === Number(els.fingeringTrack.value));
   const previous = track?.notes.find((note) => note.sourceId && songFingering.automatic.has(note.sourceId));
@@ -689,6 +715,7 @@ els.editFingering.addEventListener("click", () => {
     options.append(new Option(`${index + 1}. ${noteName(note.midi)} · ${seconds} s · ${trackNames.get(note.track ?? -1) ?? ""}`, note.sourceId));
   }
   els.fingeringNote.replaceChildren(options);
+  refreshMissingFingers();
   const nextIndex = editorNotes.findIndex((note) => note.time >= snap.time);
   els.fingeringNote.selectedIndex = nextIndex < 0 ? editorNotes.length - 1 : nextIndex;
   selectFingeringNote();
@@ -716,6 +743,7 @@ function fingeringMessage(message: string): void {
 function persistFingering(message = ""): void {
   clearRepetitionPreview();
   fingerings = visibleFingering(songFingering);
+  refreshMissingFingers();
   try {
     localStorage.setItem(fingeringKey, serializeSongFingering(songFingering));
   } catch {

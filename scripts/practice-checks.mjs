@@ -1,0 +1,114 @@
+// Se ejecuta en el navegador contra la aplicación compilada, dentro de un perfil temporal.
+export async function runPracticeChecks(frame, filename, log) {
+  const win = () => frame.contentWindow;
+  const el = id => frame.contentDocument.getElementById(id);
+  const check = (ok, message) => {
+    if (!ok) throw new Error(message);
+    log.push("OK " + message);
+  };
+  const until = async (predicate, message) => {
+    const end = Date.now() + 8000;
+    while (!predicate()) {
+      if (Date.now() >= end) throw new Error(message);
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+  };
+  const click = id => {
+    const control = el(id);
+    if (!control?.getClientRects().length || control.disabled) throw new Error("Control inaccesible: " + id);
+    control.click();
+  };
+  const select = (id, value) => {
+    const input = el(id);
+    input.value = value;
+    if (input.value !== value) throw new Error("Opción ausente: " + id + " / " + value);
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const editor = () => {
+    if (!el("practiceOptions").open) el("practiceOptions").querySelector("summary").click();
+    click("editFingering");
+  };
+
+  click("demo");
+  const input = { id: "virtual-piano", name: "Piano de prueba", type: "input", state: "connected" };
+  Object.defineProperty(win().navigator, "requestMIDIAccess", {
+    value: async () => ({ inputs: new Map([[input.id, input]]) }),
+  });
+  click("connect");
+  await until(() => typeof input.onmidimessage === "function", "Conexión MIDI simulada");
+  click("play");
+  await until(() => el("expected").textContent.includes("Mi4"), "Esperar Mi4");
+  const playNote = midi => {
+    input.onmidimessage({ data: Uint8Array.of(0x90, midi, 80) });
+    input.onmidimessage({ data: Uint8Array.of(0x80, midi, 0) });
+  };
+  playNote(62);
+  await until(() => el("errors").textContent === "1", "Registrar tecla equivocada");
+  check(el("done").textContent === "0 / 15", "Una tecla equivocada registra el error y mantiene la práctica en espera");
+  playNote(64);
+  await until(() => el("done").textContent === "1 / 15", "Avanzar al tocar Mi4");
+  log.push("OK La nota MIDI correcta avanza la canción");
+  click("restart");
+  editor();
+  select("fingeringNote", "0:0");
+  select("fingeringFinger", "2");
+  select("fingeringNote", "0:6");
+  select("fingeringFinger", "");
+  click("fingeringFragment");
+  select("fingeringEnd", el("fingeringEnd").options[11].value);
+  el("repetitionOptions").querySelector("summary").click();
+  select("patternEnd", el("patternEnd").options[0].value);
+  click("previewRepetitions");
+  check(el("repetitionPreview").textContent.includes("encontradas: 3. Con cambios: 1."), "La vista previa cuenta tres repeticiones y propone un cambio");
+  select("fingeringNote", "0:11");
+  check(el("fingeringFinger").value === "", "La vista previa todavía no modifica la nota");
+  click("applyRepetitions");
+  await new Promise(resolve => {
+    frame.addEventListener("load", resolve, { once: true });
+    win().location.reload();
+  });
+  click("demo");
+  editor();
+  for (const [index, expected] of [[0, "2"], [1, "3"], [6, ""], [11, "2"], [12, ""]]) {
+    select("fingeringNote", "0:" + index);
+    check(el("fingeringFinger").value === expected, "Digitación al reabrir la demo, nota " + (index + 1));
+  }
+
+  select("fingeringNote", "0:5");
+  click("nextMissingFinger");
+  check(el("fingeringNote").value === "0:7", "Siguiente pendiente salta la omisión manual guardada");
+  select("fingeringNote", "0:14");
+  click("nextMissingFinger");
+  check(el("fingeringNote").value === "0:4", "Al final vuelve a la primera nota pendiente");
+  click("generateFingering");
+  check(el("nextMissingFinger").disabled && el("missingFingerCount").textContent === "0 notas pendientes",
+    "Al generar la digitación se actualiza el contador y termina la revisión");
+
+  if (!filename) return;
+  const bytes = await (await fetch(location.pathname + "/song")).arrayBuffer();
+  const app = win();
+  const transfer = new app.DataTransfer();
+  transfer.items.add(new app.File([bytes], filename, { type: "audio/midi" }));
+  el("file").files = transfer.files;
+  el("file").dispatchEvent(new Event("change", { bubbles: true }));
+  await until(() => {
+    if (el("message").classList.contains("error")) throw new Error(el("message").textContent);
+    return el("message").textContent.startsWith("Cargado:");
+  }, "Abrir " + filename);
+  editor();
+  select("automaticHand", "both");
+  click("generateFingering");
+  const status = el("fingeringStatus").textContent;
+  check(/Sugerencias aplicadas: [1-9]/.test(status), filename + " · " + status);
+  if (!el("nextMissingFinger").disabled) {
+    click("nextMissingFinger");
+    check(el("fingeringFinger").value === "" && el("releaseFingering").hidden,
+      "El editor selecciona una nota pendiente del archivo cargado. " + el("missingFingerCount").textContent);
+  }
+  const opening = [];
+  for (const option of Array.from(el("fingeringNote").options).slice(0, 8)) {
+    select("fingeringNote", option.value);
+    opening.push(option.text + " → " + el("fingeringHand").value + " " + (el("fingeringFinger").value || "—"));
+  }
+  log.push(...opening);
+}

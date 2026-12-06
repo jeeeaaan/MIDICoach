@@ -10,7 +10,8 @@
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "icons": "node scripts/make-icons.mjs",
-    "verify:pwa": "node scripts/verify-pwa.mjs"
+    "verify:pwa": "node scripts/verify-pwa.mjs",
+    "verify:practice": "npm run build && node scripts/verify-practice.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

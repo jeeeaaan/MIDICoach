@@ -228,6 +228,8 @@
             <div class="group">
               <label class="mode-control" for="fingeringNote">Nota</label>
               <select id="fingeringNote"></select>
+              <button id="nextMissingFinger" class="btn ghost" type="button">Siguiente nota sin digitación</button>
+              <span id="missingFingerCount" class="hint" role="status"></span>
               <label class="mode-control" for="fingeringHand">Mano</label>
               <select id="fingeringHand">
                 <option value="right">Derecha</option>
@@ -364,6 +366,7 @@
 
         <details id="ayuda-digitacion" class="help-topic">
           <summary>Ver qué dedo usar</summary>
+          <p><em>Siguiente nota sin digitación</em> recorre las notas tocables de las pistas de práctica y vuelve al inicio al llegar al final. Omite las que tienen dedo y las que marcaste como <em>Sin asignar</em>.</p>
           <p>Para reutilizar una digitación, corrige la primera aparición del patrón y marca <em>Solo un fragmento</em>. En <em>Desde</em> elige el comienzo del patrón y en <em>Hasta</em> el final del tramo que quieres revisar. Abre <em>Copiar digitación a las repeticiones del tramo</em>, indica dónde termina la primera aparición y pulsa <em>Ver repeticiones</em>. La búsqueda compara las mismas notas y acordes en el mismo orden y con tiempos de entrada similares. Al aplicar, los cambios se guardan como manuales y se conservan las excepciones que ya editaste.</p>
           <p>Si una pista contiene las dos manos, elige <em>Ambas manos</em> en <em>Mano para generar</em>. Las sugerencias tienen en cuenta las teclas que siguen pulsadas y respetan tus asignaciones manuales.</p>
           <p>Abre <em>Opciones de práctica</em> bajo el teclado y pulsa <em>Editar digitación</em>. Elige una nota en la lista o tócala en la zona de notas descendentes. Asigna la mano y el dedo o elige <em>Sin asignar</em> para quitarlo.</p>
