@@ -114,6 +114,7 @@
       <div class="mic-row">
         <span id="micStatus" class="pill mic-status" role="status" aria-live="polite">Micrófono desactivado</span>
         <span id="micNote" class="pill" title="Nota que se oye ahora">Se oye: —</span>
+        <button id="micCalibrate" class="btn ghost" type="button" disabled>Calibrar sensibilidad</button>
         <button id="micStop" class="btn ghost" type="button" title="Apaga el micrófono y vuelve al teclado MIDI">
           Detener micrófono
         </button>
@@ -428,6 +429,7 @@
             <li>Detecta <strong>una nota a la vez</strong>. No reconoce acordes: un acorde no se podrá completar.</li>
             <li>La canción avanza cuando la nota que oye coincide con la esperada. Una nota equivocada cuenta como error.</li>
             <li>Puedes ligar notas a una distancia de hasta cinco semitonos, como Do–Fa. Para saltos mayores, marca el inicio de la siguiente nota. Para repetir una tecla, vuelve a pulsarla.</li>
+            <li>Si cuesta detectar notas suaves, pulsa <em>Calibrar sensibilidad</em>. Guarda silencio dos segundos y toca una nota suave cuando se indique. El ajuste dura hasta que apagues el micrófono. Si estabas practicando, reanuda la canción al terminar.</li>
             <li>Detecta aproximadamente de Si1 a Do7. Las notas más graves o más agudas no se reconocen.</li>
             <li>Funciona mejor en un lugar silencioso, con el micrófono cerca del piano y sin música de fondo. Con ruido puede fallar o registrar errores falsos.</li>
             <li>Tarda un poco más en responder que un teclado MIDI y es menos fiable.</li>

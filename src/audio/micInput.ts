@@ -1,8 +1,8 @@
 import { NoteTracker } from "./noteTracker";
 import type { TrackerOptions } from "./noteTracker";
-import { detectPitch, rms } from "./pitch";
+import { detectPitch, freqToMidi, rms } from "./pitch";
 
-export type MicState = "off" | "starting" | "listening" | "error";
+export type MicState = "off" | "starting" | "listening" | "calibrating" | "error";
 
 export interface MicHandlers {
   /** Una pulsación confirmada (número MIDI). */
@@ -59,11 +59,14 @@ export class MicInput {
   private timer: ReturnType<typeof setInterval> | null = null;
   private lastDetected: number | null = null;
   private starting = false;
+  private calibration: { levels: number[]; floor?: number; attempts: number; midi: number | null; tone: number[] } | null = null;
+  private readonly initialMinRms: number;
 
   constructor(handlers: MicHandlers, options: Partial<TrackerOptions> = {}, env?: MicEnv) {
     this.handlers = handlers;
     this.env = env ?? null;
     this.tracker = new NoteTracker(options);
+    this.initialMinRms = this.tracker.options.minRms;
   }
 
   static supported(): boolean {
@@ -80,6 +83,55 @@ export class MicInput {
 
   setToleranceCents(cents: number): void {
     this.tracker.options.toleranceCents = Math.min(50, Math.max(5, cents));
+  }
+
+  get calibrating(): boolean {
+    return this.calibration !== null;
+  }
+
+  calibrate(): void {
+    if (this.timer === null || this.calibrating) return;
+    this.calibration = { levels: [], attempts: 0, midi: null, tone: [] };
+    this.setDetected(null);
+    this.tracker.reset();
+    this.handlers.onState("calibrating", "Guarda silencio durante dos segundos.");
+  }
+
+  cancelCalibration(): void {
+    if (this.calibrating) this.finishCalibration("Calibración cancelada. Micrófono escuchando.");
+  }
+
+  private finishCalibration(message: string): void {
+    this.calibration = null;
+    this.tracker.reset();
+    this.handlers.onState("listening", message);
+  }
+
+  private measureSensitivity(level: number, buf: Float32Array, sampleRate: number): void {
+    const measurement = this.calibration!;
+    if (measurement.floor === undefined) {
+      measurement.levels.push(level);
+      if (measurement.levels.length >= 2000 / FRAME_MS) {
+        measurement.levels.sort((a, b) => a - b);
+        // El percentil 90 descarta picos aislados durante la medición del ambiente.
+        measurement.floor = Math.max(0.0005, measurement.levels[Math.floor(measurement.levels.length * 0.9)]);
+        this.handlers.onState("calibrating", "Toca una nota suave y mantenla un momento.");
+      }
+      return;
+    }
+    measurement.attempts++;
+    const pitch = level >= 2 * measurement.floor ? detectPitch(buf, sampleRate) : null;
+    const midi = pitch && pitch.clarity >= this.tracker.options.minClarity ? freqToMidi(pitch.freq) : null;
+    if (midi !== measurement.midi || midi === null) measurement.tone.length = 0;
+    measurement.midi = midi;
+    if (midi !== null) measurement.tone.push(level);
+    if (measurement.tone.length >= 5) {
+      const softLevel = Math.min(...measurement.tone);
+      this.tracker.options.minRms = Math.sqrt(measurement.floor * softLevel);
+      this.finishCalibration("Sensibilidad ajustada. Micrófono escuchando.");
+    } else if (measurement.attempts >= 6000 / FRAME_MS) {
+      this.finishCalibration("La nota no se distinguió del ambiente. Acerca el micrófono y vuelve a calibrar.");
+    }
   }
 
   /** Debe llamarse desde un gesto del usuario. Pide el permiso en este momento, no antes. */
@@ -152,6 +204,8 @@ export class MicInput {
   }
 
   private release(): void {
+    this.calibration = null;
+    this.tracker.options.minRms = this.initialMinRms;
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
     this.source?.disconnect();
@@ -168,6 +222,10 @@ export class MicInput {
   private frame(analyser: AnalyserNode, buf: Float32Array, sampleRate: number): void {
     analyser.getFloatTimeDomainData(buf as Float32Array<ArrayBuffer>);
     const level = rms(buf);
+    if (this.calibrating) {
+      this.measureSensitivity(level, buf, sampleRate);
+      return;
+    }
     // YIN solo se calcula si hay señal suficiente: en silencio no se gasta CPU.
     const pitch = level >= this.tracker.options.minRms ? detectPitch(buf, sampleRate) : null;
     const { emit, detected } = this.tracker.process({ rms: level, pitch }, performance.now());

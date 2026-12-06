@@ -56,6 +56,7 @@ const els = {
   micStatus: $("micStatus"),
   micNote: $("micNote"),
   micStop: $<HTMLButtonElement>("micStop"),
+  micCalibrate: $<HTMLButtonElement>("micCalibrate"),
   micTolerance: $<HTMLSelectElement>("micTolerance"),
   settingsBtn: $<HTMLButtonElement>("settingsBtn"),
   settings: $("settings"),
@@ -832,6 +833,7 @@ const MIC_STATE_CLASS: Record<MicState, string> = {
   off: "",
   starting: "",
   listening: "listening",
+  calibrating: "listening",
   error: "error",
 };
 
@@ -848,6 +850,8 @@ const mic = new MicInput({
   },
   onState: (state, message) => {
     els.micStatus.textContent = message;
+    els.micCalibrate.disabled = state !== "listening" && state !== "calibrating";
+    els.micCalibrate.textContent = state === "calibrating" ? "Cancelar calibración" : "Calibrar sensibilidad";
     els.micStatus.className = `pill mic-status ${MIC_STATE_CLASS[state]}`;
     if (state === "error" && inputMode === "mic") {
       setInputMode("midi");
@@ -890,6 +894,15 @@ if (!MicInput.supported()) {
 }
 els.inputMode.addEventListener("change", () => setInputMode(els.inputMode.value === "mic" ? "mic" : "midi"));
 els.micStop.addEventListener("click", () => setInputMode("midi"));
+els.micCalibrate.addEventListener("click", () => {
+  if (mic.calibrating) {
+    mic.cancelCalibration();
+    return;
+  }
+  const state = engine?.getSnapshot().state;
+  if (state === "running" || state === "waiting") engine?.pause();
+  mic.calibrate();
+});
 els.micTolerance.addEventListener("change", () => mic.setToleranceCents(Number(els.micTolerance.value)));
 // Libera el micrófono al cerrar o recargar la página.
 window.addEventListener("pagehide", () => mic.stop());
