@@ -43,6 +43,39 @@ const melody = (midis: number[]): NoteEvent[] => midis.map((midi, index) => ({
   midi, sourceId: `0:${index}`, time: index * 0.25, duration: 0.2,
 }));
 
+test("elige el dedo de una nota larga teniendo en cuenta los ataques hasta que termina", () => {
+  const notes = melody([48, 52, 60]);
+  notes[0].duration = 1;
+  for (const hand of ["right", "left"] as const) {
+    const result = suggestFingering(notes, hand, new Map());
+    assert.equal(result.skipped, 0);
+    assert.equal(result.suggestions.get("0:0")?.finger, hand === "right" ? 1 : 5);
+    const manual = new Map<string, Fingering>([["0:0", { hand, finger: 3 }]]);
+    const fixed = suggestFingering(notes, hand, manual);
+    assert.deepEqual(fixed.suggestions.get("0:0"), manual.get("0:0"));
+    assert.equal(fixed.suggestions.has("0:2"), false);
+  }
+});
+
+test("un intervalo demasiado amplio conserva la voz larga y permite seguir el arpegio", () => {
+  const notes = melody([59, 72, 64, 67]);
+  notes[1].time = 0;
+  notes[1].duration = 2;
+  const result = suggestFingering(notes, "right", new Map());
+  assert.equal(result.skipped, 1);
+  assert.equal(result.suggestions.has("0:0"), false);
+  assert.ok(result.suggestions.get("0:1")!.finger > result.suggestions.get("0:2")!.finger);
+  assert.ok(result.suggestions.get("0:1")!.finger > result.suggestions.get("0:3")!.finger);
+  const pinned = new Map<string, Fingering>([["0:0", { hand: "right", finger: 2 }]]);
+  assert.equal(suggestFingering(notes, "right", pinned).suggestions.has("0:1"), false);
+});
+
+test("un nuevo ataque en la misma tecla reemplaza la nota MIDI aún sostenida", () => {
+  const notes = melody([64, 64, 67]);
+  notes[0].duration = 1;
+  assert.equal(suggestFingering(notes, "right", new Map()).skipped, 0);
+});
+
 test("la escala de Do usa el paso del pulgar en ambas manos", () => {
   const notes = melody([60, 62, 64, 65, 67, 69, 71, 72]);
   const right = suggestFingering(notes, "right", new Map()).suggestions;

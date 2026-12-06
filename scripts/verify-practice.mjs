@@ -58,6 +58,7 @@ try {
   });
   const port = server.httpServer.address().port;
   browser = spawn(browserPath, ["--headless=new", "--no-first-run", "--disable-gpu", "--in-process-gpu",
+    "--autoplay-policy=no-user-gesture-required",
     ...(process.env.MIDICOACH_ISOLATED_RUNNER === "1" ? ["--no-sandbox"] : []),
     `--user-data-dir=${profile}`, `http://127.0.0.1:${port}${route}`], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
   let diagnostics = "";

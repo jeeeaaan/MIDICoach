@@ -14,6 +14,7 @@ interface MelodyNote {
   black: boolean;
   gap: number;
   fixed: Finger | undefined;
+  overlapCosts?: number[];
 }
 
 interface ChordNote extends MelodyNote {
@@ -27,7 +28,34 @@ function makeNote(note: NoteEvent, id: string, hand: Hand, gap: number, fixed?: 
 
 function placementCost(note: MelodyNote, finger: Finger): number {
   if (note.fixed !== undefined && note.fixed !== finger) return Infinity;
-  return note.black && (finger === 1 || finger === 5) ? 1.2 : 0;
+  return (note.black && (finger === 1 || finger === 5) ? 1.2 : 0) + (note.overlapCosts?.[finger - 1] ?? 0);
+}
+
+function fitsTogether(low: Finger, high: Finger, distance: number): boolean {
+  return high > low && distance <= Math.min(7, (high - low) * 1.5 + (low === 1 ? 1.5 : 0));
+}
+
+// Penaliza los dedos que bloquearían ataques posteriores mientras esta tecla sigue pulsada.
+function scoreHeldNote(note: MelodyNote, event: NoteEvent, groups: NoteGroup[], index: number,
+  hand: Hand, manual: ReadonlyMap<string, Fingering | null>): void {
+  const end = event.time + event.duration - LEGATO_OVERLAP_SEC;
+  for (let i = index + 1; i < groups.length && groups[i].time < end; i++) {
+    const attacks = groups[i].notes.filter(n => {
+      const edit = manual.get(n.sourceId ?? "");
+      return !edit || edit.hand === hand;
+    });
+    if (attacks.some(n => n.midi === event.midi)) break;
+    for (const next of attacks) {
+      const other = makeNote(next, next.sourceId ?? "", hand, 0, manual.get(next.sourceId ?? "")?.finger);
+      const distance = other.position - note.position;
+      note.overlapCosts ??= FINGERS.map(() => 0);
+      for (const finger of FINGERS) {
+        const reachable = FINGERS.some(f => (!other.fixed || f === other.fixed) && (distance > 0
+          ? fitsTogether(finger, f, distance) : fitsTogether(f, finger, -distance)));
+        if (!reachable) note.overlapCosts[finger - 1] += 12;
+      }
+    }
+  }
 }
 
 function transitionCost(previous: MelodyNote, note: MelodyNote, from: Finger, to: Finger): number {
@@ -116,8 +144,7 @@ function solveChord(
       // El pulgar puede abrirse más que los otros dedos. Acotamos la apertura total a una octava.
       const fits = chosen.every((earlier, i) => {
         const reach = note.position - notes[i].position;
-        const limit = (finger - earlier) * 1.5 + (earlier === 1 ? 1.5 : 0);
-        return reach <= Math.min(7, limit);
+        return fitsTogether(earlier, finger, reach);
       });
       if (!fits) continue;
       // En un arpegio la apertura entre pulgar e índice permite abarcar más teclas.
@@ -338,16 +365,20 @@ function solveHand(
   let previousEnd = -Infinity;
   let skipped = 0;
 
-  for (const group of groups) {
+  for (const [index, group] of groups.entries()) {
     const gap = group.time - previousEnd;
-    active = active.filter((note) => note.time + note.duration > group.time + LEGATO_OVERLAP_SEC);
     const attacks = group.notes.filter((note) => {
       const edit = manual.get(note.sourceId ?? "");
       return !edit || edit.hand === hand;
     });
-    const newNotes = attacks.flatMap((note) => note.sourceId
-      ? [makeNote(note, note.sourceId, hand, gap, manual.get(note.sourceId)?.finger)]
-      : []);
+    const attackedKeys = new Set(attacks.map(note => note.midi));
+    active = active.filter(note => !attackedKeys.has(note.midi) && note.time + note.duration > group.time + LEGATO_OVERLAP_SEC);
+    const newNotes = attacks.flatMap(note => {
+      if (!note.sourceId) return [];
+      const entry = makeNote(note, note.sourceId, hand, gap, manual.get(note.sourceId)?.finger);
+      scoreHeldNote(entry, note, groups, index, hand, manual);
+      return [entry];
+    });
     const single = active.length === 0 && attacks.length === 1 && newNotes.length === 1;
     if (!single || gap >= PHRASE_REST_SEC) {
       solveMelody(phrase, hand, suggestions);
@@ -363,7 +394,15 @@ function solveHand(
         return { ...makeNote(note, id, hand, gap, fixed), held: true };
       });
       const chord = [...held, ...newNotes.map((note): ChordNote => ({ ...note, held: false }))];
-      if (newNotes.length !== attacks.length || !solveChord(chord, hand, suggestions)) skipped += attacks.length;
+      if (newNotes.length !== attacks.length || !solveChord(chord, hand, suggestions)) {
+        // Si el ataque excede la apertura, conserva la voz sostenida para los grupos siguientes.
+        const sustained = chord.filter(note => note.held || note.overlapCosts || note.fixed !== undefined);
+        const lastingAttacks = sustained.filter(note => !note.held).length;
+        const partial = newNotes.length === attacks.length && newNotes.some(note => note.overlapCosts)
+          && lastingAttacks < attacks.length
+          && solveChord(sustained, hand, suggestions);
+        skipped += attacks.length - (partial ? lastingAttacks : 0);
+      }
     }
     active.push(...attacks);
     for (const note of group.notes) previousEnd = Math.max(previousEnd, note.time + note.duration);

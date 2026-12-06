@@ -49,6 +49,36 @@ export async function runPracticeChecks(frame, filename, log) {
   await until(() => el("done").textContent === "1 / 15", "Avanzar al tocar Mi4");
   log.push("OK La nota MIDI correcta avanza la canción");
   click("restart");
+  // La muestra entra por MediaStream y atraviesa el mismo analizador que el micrófono físico.
+  const ctx = new (win().AudioContext)();
+  const destination = ctx.createMediaStreamDestination();
+  const devices = win().navigator.mediaDevices;
+  const original = Object.getOwnPropertyDescriptor(devices, "getUserMedia");
+  Object.defineProperty(devices, "getUserMedia", { configurable: true, value: async () => destination.stream });
+  try {
+    const sample = await fetch("/samples/salamander/Ds4.mp3");
+    const source = ctx.createBufferSource();
+    source.buffer = await ctx.decodeAudioData(await sample.arrayBuffer());
+    source.playbackRate.value = 2 ** (1 / 12); // Mi bemol a Mi natural, primera nota de la demo.
+    source.connect(destination);
+    await ctx.resume();
+    select("inputMode", "mic");
+    await until(() => el("micStatus").textContent.includes("escuchando"), "Activar micrófono virtual");
+    check(el("audio").disabled, "El acompañamiento se desactiva al practicar con micrófono");
+    click("play");
+    await until(() => el("expected").textContent.includes("Mi4"), "Esperar Mi4 con micrófono");
+    source.start();
+    await until(() => el("done").textContent === "1 / 15", "Reconocer la muestra de Mi4 por micrófono");
+    check(el("errors").textContent === "0", "La muestra de piano avanza la práctica sin errores");
+    click("micStop");
+    check(destination.stream.getTracks().every(track => track.readyState === "ended"), "Detener el micrófono libera la entrada");
+  } finally {
+    if (original) Object.defineProperty(devices, "getUserMedia", original);
+    else delete devices.getUserMedia;
+    destination.stream.getTracks().forEach(track => track.stop());
+    await ctx.close();
+  }
+  click("restart");
   editor();
   select("fingeringNote", "0:0");
   select("fingeringFinger", "2");
