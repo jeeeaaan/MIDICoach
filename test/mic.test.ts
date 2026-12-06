@@ -4,7 +4,7 @@ import { NoteTracker } from "../src/audio/noteTracker";
 import type { TrackerFrame } from "../src/audio/noteTracker";
 import { MicInput } from "../src/audio/micInput";
 import type { MicEnv, MicState } from "../src/audio/micInput";
-import { midiToFreq } from "../src/audio/pitch";
+import { detectPitch, midiToFreq, rms } from "../src/audio/pitch";
 import { PracticeEngine } from "../src/motor/index";
 import type { NoteEvent } from "../src/motor/index";
 
@@ -30,6 +30,31 @@ const repeat = (f: TrackerFrame, n: number): TrackerFrame[] => Array.from({ leng
 describe("NoteTracker", () => {
   it("confirma una nota estable una sola vez", () => {
     assert.deepEqual(run([...repeat(silence, 3), ...repeat(note(60), 10)]), [60]);
+  });
+
+  it("sigue Do–Re–Fa–Do ligados con audio continuo a volumen constante", () => {
+    const pitches = [60, 62, 65, 60];
+    for (const rate of [44100, 48000]) {
+      const step = rate * FRAME / 1000;
+      const segment = step * 8;
+      const audio = new Float32Array(segment * pitches.length);
+      let phase = 0;
+      for (let i = 0; i < audio.length; i++) {
+        phase += 2 * Math.PI * midiToFreq(pitches[Math.floor(i / segment)]) / rate;
+        audio[i] = 0.2 * Math.sin(phase) + 0.07 * Math.sin(phase * 2);
+      }
+      const frames: TrackerFrame[] = [];
+      for (let end = 4096; end <= audio.length; end += step) {
+        const block = audio.subarray(end - 4096, end);
+        frames.push({ rms: rms(block), pitch: detectPitch(block, rate) });
+      }
+      assert.deepEqual(run(frames), pitches);
+    }
+  });
+
+  it("un cambio fugaz o de baja claridad no cuenta como legato", () => {
+    assert.deepEqual(run([...repeat(note(60), 6), ...repeat(note(62), 2),
+      ...repeat(note(62, 0.2, 0.4), 5), ...repeat(note(60), 5)]), [60]);
   });
 
   it("ignora el silencio y los volúmenes bajo el umbral", () => {

@@ -38,21 +38,25 @@ export interface TrackerResult {
   detected: number | null;
 }
 
+// Una cuarta cubre el movimiento melódico cercano y excluye saltos de quinta y octava
+// que pueden aparecer al decaer una sola tecla. Para saltos mayores se exige otro ataque.
+const MAX_LEGATO_SEMITONES = 5;
+
 /**
  * Convierte una secuencia de fotogramas de audio en pulsaciones discretas de nota.
  * No depende del navegador, así que se prueba con fotogramas simulados.
  *
  *  - Silencio, baja claridad o desafinación excesiva: el fotograma se descarta.
  *  - Una nota se confirma tras `stableFrames` fotogramas seguidos con el mismo número MIDI.
- *  - Solo se confirma una nota por pulsación: la pulsación se detecta por un ataque
- *    (venir del silencio o una subida brusca de volumen), por lo que una nota sostenida,
- *    que solo decae, no se cuenta varias veces; y repetir la misma tecla sí se cuenta.
+ *  - Un ataque permite cualquier intervalo o repetición. Dentro de un sonido continuo,
+ *    un cambio estable a una tecla cercana también permite avanzar.
  */
 export class NoteTracker {
   readonly options: TrackerOptions;
   private lastRms = 0;
   private armedUntil = -Infinity;
   private candidate: number | null = null;
+  private lastConfirmed: number | null = null;
   private count = 0;
 
   constructor(options: Partial<TrackerOptions> = {}) {
@@ -60,6 +64,7 @@ export class NoteTracker {
   }
 
   reset(): void {
+    this.lastConfirmed = null;
     this.lastRms = 0;
     this.armedUntil = -Infinity;
     this.candidate = null;
@@ -73,11 +78,13 @@ export class NoteTracker {
     this.lastRms = frame.rms;
 
     if (!loud) {
+      this.lastConfirmed = null;
       this.candidate = null;
       this.count = 0;
       return { emit: null, detected: null };
     }
     if (onset) {
+      this.lastConfirmed = null;
       this.armedUntil = nowMs + o.armWindowMs;
       this.candidate = null;
       this.count = 0;
@@ -101,7 +108,10 @@ export class NoteTracker {
       this.candidate = midi;
       this.count = 1;
     }
-    if (nowMs <= this.armedUntil && this.count >= o.stableFrames) {
+    const interval = this.lastConfirmed === null ? Infinity : Math.abs(midi - this.lastConfirmed);
+    const legato = interval > 0 && interval <= MAX_LEGATO_SEMITONES;
+    if ((nowMs <= this.armedUntil || legato) && this.count >= o.stableFrames) {
+      this.lastConfirmed = midi;
       this.armedUntil = -Infinity;
       return { emit: midi, detected: midi };
     }
