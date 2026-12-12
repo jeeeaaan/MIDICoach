@@ -269,6 +269,20 @@ a.btn {
   font-size: 13px;
 }
 
+.mic-feedback {
+  height: 3em;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  font-size: 13px;
+}
+
+#micNote {
+  width: min(190px, 100%);
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+
 .help {
   flex: 1;
   overflow-y: auto;

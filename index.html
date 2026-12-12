@@ -126,10 +126,12 @@
         <button id="micReset" class="btn ghost" type="button" disabled>Restablecer sensibilidad</button>
         <button id="micRetry" class="btn ghost" type="button" hidden>Reconectar</button>
       </div>
-      <p class="hint" id="micFeedback" hidden></p>
-      <p class="hint" id="micNoise" role="status" hidden>Ruido continuo. Acerca el micrófono al piano o vuelve a calibrar.</p>
-      <p class="hint" id="micRange" hidden></p>
-      <p class="hint" id="micStuck" hidden>Si cuesta reconocer el acorde, activa «Acordes nota por nota» y toca cada tecla por separado.</p>
+      <div class="mic-feedback" tabindex="0" role="region" aria-label="Avisos del micrófono">
+        <p class="hint" id="micFeedback" hidden></p>
+        <p class="hint" id="micNoise" role="status" hidden>Ruido continuo. Acerca el micrófono al piano o vuelve a calibrar.</p>
+        <p class="hint" id="micRange" hidden></p>
+        <p class="hint" id="micStuck" hidden>Si cuesta reconocer el acorde, activa «Acordes nota por nota» y toca cada tecla por separado.</p>
+      </div>
     </section>
 
     <section class="song" aria-label="Canción" id="songView">
