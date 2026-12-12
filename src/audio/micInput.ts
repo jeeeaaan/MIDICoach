@@ -1,7 +1,7 @@
 import { NoteTracker } from "./noteTracker";
 import type { TrackerOptions } from "./noteTracker";
 import { detectPitch, freqToMidi, rms } from "./pitch";
-import { matchesChord } from "./chordDetector";
+import { matchesChord, octaveBalance } from "./chordDetector";
 
 export type MicState = "off" | "starting" | "listening" | "calibrating" | "error";
 
@@ -67,6 +67,7 @@ export class MicInput {
   private target: readonly number[] | null = null;
   private matchingFrames = 0;
   private heldChordLevel = 0;
+  private readonly octaveReferences = new Map<number, number>();
 
   constructor(handlers: MicHandlers, options: Partial<TrackerOptions> = {}, env?: MicEnv) {
     this.handlers = handlers;
@@ -212,6 +213,7 @@ export class MicInput {
   }
 
   private release(): void {
+    this.octaveReferences.clear();
     this.calibration = null;
     this.tracker.options.minRms = this.initialMinRms;
     if (this.timer !== null) clearInterval(this.timer);
@@ -238,8 +240,14 @@ export class MicInput {
     analyser.getFloatTimeDomainData(samples as Float32Array<ArrayBuffer>);
     const buf = samples.subarray(-4096);
     const level = rms(buf);
+    const binHz = sampleRate / analyser.fftSize;
     if (this.calibrating) {
+      const measurement = this.calibration!;
       this.measureSensitivity(level, buf, sampleRate);
+      if (measurement.tone.length >= 5 && measurement.midi !== null) {
+        analyser.getFloatFrequencyData(spectrum as Float32Array<ArrayBuffer>);
+        this.rememberOctave(spectrum, binHz, measurement.midi);
+      }
       return;
     }
     const options = this.tracker.options;
@@ -259,10 +267,16 @@ export class MicInput {
     }
     if (target && level >= options.minRms) {
       analyser.getFloatFrequencyData(spectrum as Float32Array<ArrayBuffer>);
-      const matches = matchesChord(spectrum, sampleRate / analyser.fftSize, target, options.toleranceCents, options.minRms);
+      const matches = matchesChord(spectrum, binHz, target, options.toleranceCents, options.minRms,
+        this.octaveReferences.get(target[0]));
       if (matches) {
         this.matchingFrames++;
         if (this.matchingFrames < options.stableFrames) return;
+        // En una tercera o quinta, el pico de la octava pertenece a la tecla grave.
+        const interval = target[1] - target[0];
+        if (target.length === 2 && interval >= 3 && interval <= 9) {
+          this.rememberOctave(spectrum, binHz, target[0]);
+        }
         this.heldChordLevel = level;
         this.matchingFrames = 0;
         this.tracker.reset();
@@ -278,6 +292,11 @@ export class MicInput {
     const { emit, detected } = this.tracker.process({ rms: level, pitch }, performance.now());
     this.setDetected(detected);
     if (emit !== null && !target) this.handlers.onNote(emit);
+  }
+
+  private rememberOctave(spectrum: Float32Array, binHz: number, midi: number): void {
+    const balance = octaveBalance(spectrum, binHz, midi, this.tracker.options.toleranceCents);
+    if (Number.isFinite(balance)) this.octaveReferences.set(midi, balance);
   }
 
   private setDetected(midi: number | null): void {

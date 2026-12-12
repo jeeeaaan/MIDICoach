@@ -29,6 +29,18 @@ function run(frames: TrackerFrame[], tracker = new NoteTracker()): number[] {
 const repeat = (f: TrackerFrame, n: number): TrackerFrame[] => Array.from({ length: n }, () => f);
 
 describe("Detección de acordes", () => {
+  it("distingue el refuerzo de Do5 cuando el micrófono atenúa los parciales agudos", () => {
+    const spectrum = new Float32Array(4096).fill(-100);
+    spectrum[262] = -35;
+    spectrum[523] = -46;
+    const matches = () => matchesChord(spectrum, 1, [60, 72], 35, 0.01, -11);
+    assert.equal(matches(), false);
+    spectrum[523] = -38;
+    assert.equal(matches(), true);
+    spectrum[262] = -100;
+    assert.equal(matches(), false);
+  });
+
   it("respeta la tolerancia, el umbral calibrado y las teclas extra", () => {
     const spectrum = new Float32Array(4096).fill(-100);
     spectrum[262] = -44;

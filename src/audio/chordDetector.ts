@@ -18,9 +18,17 @@ function peakAt(spectrum: Float32Array, binHz: number, midi: number, tolerance: 
   return best;
 }
 
+/** Nivel de la octava relativo a la fundamental, independiente del volumen del micrófono. */
+export function octaveBalance(spectrum: Float32Array, binHz: number, midi: number, tolerance: number): number {
+  const low = peakAt(spectrum, binHz, midi, tolerance);
+  const high = peakAt(spectrum, binHz, midi + 12, tolerance);
+  return Math.max(-30, high - low);
+}
+
 /** Comprueba las alturas concretas del grupo MIDI usando el espectro de Web Audio. */
 export function matchesChord(
   spectrum: Float32Array, binHz: number, expected: readonly number[], tolerance: number, minRms: number,
+  octaveReference?: number,
 ): boolean {
   if (expected.length < 2) return false;
   const levels = expected.map(midi => peakAt(spectrum, binHz, midi, tolerance));
@@ -37,6 +45,11 @@ export function matchesChord(
       return Math.abs(1200 * Math.log2(ratio / Math.round(ratio))) <= tolerance;
     });
     if (overlaps) {
+      // Una segunda tecla puede reforzar la octava aunque el micrófono atenúe sus agudos.
+      if (octaveReference !== undefined && midi === expected[0] + 12) {
+        const balance = octaveBalance(spectrum, binHz, expected[0], tolerance);
+        if (balance >= octaveReference + 6 && balance >= -14) continue;
+      }
       // Una octava (o una duodécima) también aparece en el espectro de la tecla grave.
       // Exigimos energía adicional en los parciales de la tecla aguda.
       const second = peakAt(spectrum, binHz, midi + 12, tolerance);
