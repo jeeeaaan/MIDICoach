@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { NoteTracker } from "../src/audio/noteTracker";
 import type { TrackerFrame } from "../src/audio/noteTracker";
 import { MicInput } from "../src/audio/micInput";
+import { matchesChord } from "../src/audio/chordDetector";
 import type { MicEnv, MicState } from "../src/audio/micInput";
 import { detectPitch, midiToFreq, rms } from "../src/audio/pitch";
 import { PracticeEngine } from "../src/motor/index";
@@ -26,6 +27,20 @@ function run(frames: TrackerFrame[], tracker = new NoteTracker()): number[] {
   return out;
 }
 const repeat = (f: TrackerFrame, n: number): TrackerFrame[] => Array.from({ length: n }, () => f);
+
+describe("Detección de acordes", () => {
+  it("respeta la tolerancia, el umbral calibrado y las teclas extra", () => {
+    const spectrum = new Float32Array(4096).fill(-100);
+    spectrum[262] = -44;
+    spectrum[335] = -45; // Mi4 unos 28 cents alto.
+    assert.equal(matchesChord(spectrum, 1, [60, 64], 20, 0.01), false);
+    assert.equal(matchesChord(spectrum, 1, [60, 64], 35, 0.01), true);
+    assert.equal(matchesChord(spectrum, 1, [60, 64], 35, 0.08), false);
+    spectrum[392] = -44;
+    assert.equal(matchesChord(spectrum, 1, [60, 64], 35, 0.01), false);
+    assert.equal(matchesChord(spectrum, 1, [60, 64, 67], 35, 0.01), true);
+  });
+});
 
 describe("NoteTracker", () => {
   it("confirma una nota estable una sola vez", () => {

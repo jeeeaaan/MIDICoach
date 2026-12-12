@@ -15,7 +15,26 @@ function fakeTime() {
   };
 }
 
-describe("Repetición A–B", () => {
+describe("Acordes nota por nota", () => {
+  it("al volver a la entrada simultánea se descartan aciertos parciales y vuelve el límite de tiempo", () => {
+    const time = fakeTime();
+    const engine = new PracticeEngine([n(60, 0), n(64, 0)], { now: time.now });
+    engine.start();
+    engine.setSequentialChord(true);
+    engine.noteOn(60);
+    time.advance(2000);
+    engine.update();
+    assert.deepEqual(engine.getSnapshot().pendingMidis, [64]);
+    engine.setSequentialChord(false);
+    assert.deepEqual(engine.getSnapshot().pendingMidis, [60, 64]);
+    engine.noteOn(64);
+    time.advance(200);
+    engine.noteOn(60);
+    assert.deepEqual(engine.getSnapshot().pendingMidis, [64]);
+  });
+});
+
+describe("Repetición A-B", () => {
   it("solo vuelve a A tras acertar B y restablece el progreso y los errores", () => {
     const time = fakeTime();
     const engine = new PracticeEngine([n(60, 5), n(64, 6), n(67, 6.01)], {

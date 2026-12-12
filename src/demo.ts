@@ -1,6 +1,21 @@
 import type { NoteEvent } from "./motor";
 import type { ParsedSong, ParsedTrack } from "./midiFile";
 
+export function microphoneExercise(): ParsedSong {
+  const groups = [[60, 64], [60, 67], [60, 72], [60, 64, 67], [60], [62], [64], [64]];
+  const notes = groups.flatMap((group, time) => group.map(midi => ({
+    midi, time, duration: 0.75, velocity: 0.8, track: 0,
+  })));
+  return {
+    name: "Prueba de micrófono", durationSec: groups.length, bpm: 60, totalNotes: notes.length,
+    tracks: [{
+      index: 0, name: "Acordes y melodía", program: 0, instrument: "acoustic grand piano",
+      percussion: false, noteCount: notes.length, notes,
+    }],
+    percussion: [],
+  };
+}
+
 /** "Himno a la alegría" (Beethoven, dominio público) con acordes en la mano izquierda. */
 export function demoSong(): ParsedSong {
   const beat = 0.6;

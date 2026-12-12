@@ -4,7 +4,7 @@ import { MicInput } from "./audio/micInput";
 import type { MicState } from "./audio/micInput";
 import { SongAudio } from "./audio/songAudio";
 import { fingeringGroups, suggestBothHands, suggestFingering } from "./automaticFingering";
-import { demoSong } from "./demo";
+import { demoSong, microphoneExercise } from "./demo";
 import { previewRepetitions } from "./fingeringRepetitions";
 import {
   DEMO_FINGERING_KEY,
@@ -57,6 +57,8 @@ const els = {
   micNote: $("micNote"),
   micStop: $<HTMLButtonElement>("micStop"),
   micCalibrate: $<HTMLButtonElement>("micCalibrate"),
+  micSequential: $<HTMLInputElement>("micSequential"),
+  micExercise: $<HTMLButtonElement>("micExercise"),
   micTolerance: $<HTMLSelectElement>("micTolerance"),
   settingsBtn: $<HTMLButtonElement>("settingsBtn"),
   settings: $("settings"),
@@ -453,6 +455,7 @@ function rebuildEngine(): void {
       countInBeatSec: section && els.practiceCountIn.checked ? 60 / (song.bpm ?? 120) : undefined,
     });
     practice.setRate(practiceRate);
+    practice.setSequentialChord(inputMode === "mic" && els.micSequential.checked);
     next = practice;
     audio.setUserPrograms([...selectedTracks].map((i) => programByTrack.get(i) ?? 0));
     const backing = buildBacking(sessionOmitted);
@@ -837,16 +840,34 @@ const MIC_STATE_CLASS: Record<MicState, string> = {
   error: "error",
 };
 
-const mic = new MicInput({
-  onNote: (midi) => {
-    // Mismo motor y misma validación que el piano MIDI; solo cambia la fuente de la nota.
-    if (mode !== "practice" || inputMode !== "mic" || calibration || !(engine instanceof PracticeEngine)) return;
+function playMicNotes(midis: readonly number[]): void {
+  if (inputMode !== "mic" || calibration || !(engine instanceof PracticeEngine)) return;
+  const group = engine.acceptingGroup();
+  if (!group) return;
+  const now = performance.now();
+  for (const midi of midis) {
+    if (engine.acceptingGroup() !== group) break;
     pressed.add(midi);
     window.setTimeout(() => pressed.delete(midi), 250);
-    engine.noteOn(midi, performance.now());
+    engine.noteOn(midi, now);
+  }
+}
+
+const mic = new MicInput({
+  expectedChord: () => {
+    if (els.micSequential.checked || !(engine instanceof PracticeEngine)) return null;
+    // Analizar también antes de la ventana permite consumir un ataque adelantado
+    // sin que su resonancia complete el grupo cuando llegue el momento de tocarlo.
+    const snapshot = engine.getSnapshot();
+    if (snapshot.state !== "waiting" && snapshot.state !== "running") return null;
+    const notes = snapshot.currentGroup?.midis;
+    return notes && notes.length > 1 ? notes : null;
   },
-  onDetected: (midi) => {
-    els.micNote.textContent = `Se oye: ${midi === null ? "—" : noteName(midi)}`;
+  onNote: midi => playMicNotes([midi]),
+  onChord: playMicNotes,
+  onDetected: (midi, chord) => {
+    const heard = chord ? chord.map(noteName).join(" + ") : midi === null ? "-" : noteName(midi);
+    els.micNote.textContent = `Se oye: ${heard}`;
   },
   onState: (state, message) => {
     els.micStatus.textContent = message;
@@ -868,6 +889,7 @@ function setInputMode(next: InputMode): void {
   }
   if (next === inputMode) return;
   inputMode = next;
+  if (engine instanceof PracticeEngine) engine.setSequentialChord(next === "mic" && els.micSequential.checked);
   els.inputMode.value = next;
   els.micBar.hidden = next !== "mic";
   pressed.clear();
@@ -894,6 +916,14 @@ if (!MicInput.supported()) {
 }
 els.inputMode.addEventListener("change", () => setInputMode(els.inputMode.value === "mic" ? "mic" : "midi"));
 els.micStop.addEventListener("click", () => setInputMode("midi"));
+els.micSequential.addEventListener("change", () => {
+  if (engine instanceof PracticeEngine) engine.setSequentialChord(inputMode === "mic" && els.micSequential.checked);
+});
+els.micExercise.addEventListener("click", () => {
+  songRequest++;
+  loadSong(microphoneExercise(), "mic-exercise-v1");
+  say("Pulsa Iniciar y toca las notas que aparecen juntas. Suelta las teclas entre acordes.", "info");
+});
 els.micCalibrate.addEventListener("click", () => {
   if (mic.calibrating) {
     mic.cancelCalibration();
@@ -1006,7 +1036,7 @@ els.seek.addEventListener("input", () => {
 });
 
 function togglePlay(): void {
-  if (!engine || editingNote) return;
+  if (!engine || editingNote || mic.calibrating) return;
   const state = engine.getSnapshot().state;
   if (state === "idle") engine.start();
   else if (state === "running" || state === "waiting") engine.pause();
@@ -1166,7 +1196,7 @@ function updatePanel(snap: EngineSnapshot | null): void {
   const playLabel =
     state === "idle" ? "Iniciar" : state === "paused" ? "Reanudar" : state === "finished" ? "Terminó" : "Pausar";
   setText(els.play, "play", playLabel);
-  els.play.disabled = !engine || state === "finished" || Boolean(editingNote);
+  els.play.disabled = !engine || state === "finished" || Boolean(editingNote) || mic.calibrating;
 }
 
 renderKeysSelect();

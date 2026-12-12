@@ -115,13 +115,14 @@
         <span id="micStatus" class="pill mic-status" role="status" aria-live="polite">Micrófono desactivado</span>
         <span id="micNote" class="pill" title="Nota que se oye ahora">Se oye: —</span>
         <button id="micCalibrate" class="btn ghost" type="button" disabled>Calibrar sensibilidad</button>
+        <button id="micExercise" class="btn ghost" type="button" title="Carga un ejercicio corto como canción actual">Cargar ejercicio</button>
+        <label class="toggle"><input type="checkbox" id="micSequential" /> Acordes nota por nota</label>
         <button id="micStop" class="btn ghost" type="button" title="Apaga el micrófono y vuelve al teclado MIDI">
           Detener micrófono
         </button>
       </div>
       <p class="hint">
-        Experimental: funciona mejor en un lugar silencioso y con una nota a la vez. Puede fallar con acordes,
-        música de fondo o ruido. Con el micrófono, el audio de la canción se desactiva para evitar eco.
+        Toca el acorde completo y suelta las teclas entre acordes. Si cuesta reconocerlo, activa «Acordes nota por nota».
       </p>
     </section>
 
@@ -426,8 +427,9 @@
             <em>Entrada de notas</em>; el navegador pedirá permiso para usar el micrófono en ese momento.
           </p>
           <ul>
-            <li>Detecta <strong>una nota a la vez</strong>. No reconoce acordes: un acorde no se podrá completar.</li>
-            <li>La canción avanza cuando la nota que oye coincide con la esperada. Una nota equivocada cuenta como error.</li>
+            <li>Con <em>Cargar ejercicio</em> puedes probar acordes, notas ligadas y repeticiones. El ejercicio sustituye a la canción actual.</li>
+            <li>Toca juntas las notas del acorde que indica <em>Toca</em>. Mantenlas un instante y suelta antes del siguiente acorde. La práctica espera hasta reconocer el conjunto. Los intentos incompletos o dudosos no suman errores.</li>
+            <li>Las octavas, las notas muy graves o cercanas y los acordes grandes pueden confundirse. Activa <em>Acordes nota por nota</em> para tocar cada tecla por separado, en cualquier orden y sin límite de tiempo. <em>Toca</em> muestra las que faltan. Al cambiar esta opción se reinicia el acorde en curso.</li>
             <li>Puedes ligar notas a una distancia de hasta cinco semitonos, como Do–Fa. Para saltos mayores, marca el inicio de la siguiente nota. Para repetir una tecla, vuelve a pulsarla.</li>
             <li>Si cuesta detectar notas suaves, pulsa <em>Calibrar sensibilidad</em>. Guarda silencio dos segundos y toca una nota suave cuando se indique. El ajuste dura hasta que apagues el micrófono. Si estabas practicando, reanuda la canción al terminar.</li>
             <li>Detecta aproximadamente de Si1 a Do7. Las notas más graves o más agudas no se reconocen.</li>
@@ -508,7 +510,7 @@
             <dt>No se detecta mi piano</dt>
             <dd>Usa Chrome o Edge en una computadora. Comprueba que el piano esté encendido y conectado por USB, acepta el permiso del navegador, pulsa <em>Conectar piano</em> otra vez y cierra otros programas que usen el piano.</dd>
             <dt>El micrófono no reconoce mis notas</dt>
-            <dd>Acepta el permiso del navegador, acerca el micrófono al piano, baja el ruido de fondo, toca una nota a la vez y prueba la tolerancia «Amplia» en Ajustes. Si la canción tiene acordes, usa un teclado MIDI. Mira «Se oye»: si no cambia, no llega sonido.</dd>
+            <dd>Comprueba el permiso del navegador, acerca el micrófono al piano y pulsa «Calibrar sensibilidad». Si el piano está desafinado, prueba la tolerancia «Amplia» en Ajustes. Si un acorde se atasca, activa «Acordes nota por nota» y toca por separado las teclas pendientes.</dd>
             <dt>No se oye nada</dt>
             <dd>Marca <em>Audio</em> y revisa el volumen de la aplicación y del equipo. En Practicar necesitas un piano conectado; en Escuchar no. Esta aplicación suena por las bocinas o audífonos de la computadora o teléfono.</dd>
             <dt>La canción no avanza</dt>

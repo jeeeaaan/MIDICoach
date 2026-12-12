@@ -45,6 +45,7 @@ export class PracticeEngine {
   /** midi -> marca de tiempo (ms) de la pulsación acertada del grupo actual. */
   private matched = new Map<number, number>();
   private chordStart: number | null = null;
+  private sequentialChord = false;
   private repeatingAtEnd = false;
   private rate = 1;
 
@@ -71,6 +72,12 @@ export class PracticeEngine {
     if (!Number.isFinite(rate) || rate <= 0) return;
     this.clock.setRate(rate);
     this.rate = rate;
+  }
+
+  setSequentialChord(enabled: boolean): void {
+    if (this.sequentialChord === enabled) return;
+    this.clearChord();
+    this.sequentialChord = enabled;
   }
 
   // ---- Controles de sesión (RF-07) ----
@@ -128,20 +135,23 @@ export class PracticeEngine {
     }
   }
 
+  /** El micrófono y el teclado comparten la misma ventana de entrada. */
+  acceptingGroup(): NoteGroup | null {
+    if (this.state !== "running" && this.state !== "waiting") return null;
+    const group = this.groups[this.index];
+    if (!group || this.repeatingAtEnd) return null;
+    const time = this.clock.getTime();
+    if (this.countInRemaining(time) > 0) return null;
+    const msToGroup = (group.time - time) * 1000 / this.rate;
+    return msToGroup <= this.earlyWindowMs ? group : null;
+  }
+
   /** Registra una tecla presionada. `timestamp` en ms, mismo origen que `now` (performance.now). */
   noteOn(midi: number, timestamp: number = this.now()): void {
-    if (this.state !== "running" && this.state !== "waiting") return;
     if (this.repeatingAtEnd) return;
     this.update();
-
-    const group = this.groups[this.index];
+    const group = this.acceptingGroup();
     if (!group) return;
-
-    // Pulsaciones demasiado adelantadas se ignoran (no cuentan como error).
-    const time = this.clock.getTime();
-    if (this.countInRemaining(time) > 0) return;
-    const msToGroup = (group.time - time) * 1000 / this.rate;
-    if (msToGroup > this.earlyWindowMs) return;
 
     this.expireChordWindow(timestamp);
 
@@ -237,7 +247,7 @@ export class PracticeEngine {
   }
 
   private expireChordWindow(at: number): void {
-    if (this.chordStart === null || at - this.chordStart <= this.chordWindowMs) return;
+    if (this.sequentialChord || this.chordStart === null || at - this.chordStart <= this.chordWindowMs) return;
     const group = this.groups[this.index];
     const missing = group ? group.midis.filter((m) => !this.matched.has(m)) : [];
     this.clearChord();

@@ -1,6 +1,7 @@
 import { NoteTracker } from "./noteTracker";
 import type { TrackerOptions } from "./noteTracker";
 import { detectPitch, freqToMidi, rms } from "./pitch";
+import { matchesChord } from "./chordDetector";
 
 export type MicState = "off" | "starting" | "listening" | "calibrating" | "error";
 
@@ -8,8 +9,10 @@ export interface MicHandlers {
   /** Una pulsación confirmada (número MIDI). */
   onNote(midi: number): void;
   onState(state: MicState, message: string): void;
-  /** Nota que suena ahora (solo para mostrar), o null. */
-  onDetected(midi: number | null): void;
+  /** Nota o acorde detectado para la pantalla. Sin señal se envía null. */
+  onDetected(midi: number | null, chord?: readonly number[]): void;
+  expectedChord?(): readonly number[] | null;
+  onChord?(midis: readonly number[]): void;
 }
 
 /** Dependencias del navegador, inyectables para pruebas. */
@@ -57,10 +60,13 @@ export class MicInput {
   private ctx: AudioContext | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
-  private lastDetected: number | null = null;
+  private lastDetected: number | readonly number[] | null = null;
   private starting = false;
   private calibration: { levels: number[]; floor?: number; attempts: number; midi: number | null; tone: number[] } | null = null;
   private readonly initialMinRms: number;
+  private target: readonly number[] | null = null;
+  private matchingFrames = 0;
+  private heldChordLevel = 0;
 
   constructor(handlers: MicHandlers, options: Partial<TrackerOptions> = {}, env?: MicEnv) {
     this.handlers = handlers;
@@ -93,6 +99,7 @@ export class MicInput {
     if (this.timer === null || this.calibrating) return;
     this.calibration = { levels: [], attempts: 0, midi: null, tone: [] };
     this.setDetected(null);
+    this.resetChord();
     this.tracker.reset();
     this.handlers.onState("calibrating", "Guarda silencio durante dos segundos.");
   }
@@ -168,7 +175,7 @@ export class MicInput {
       await ctx.resume();
       if (token !== this.token) return; // stop() ya liberó todo
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = 4096;
+      analyser.fftSize = ctx.sampleRate > 50000 ? 16384 : 8192;
       analyser.smoothingTimeConstant = 0;
       this.source = ctx.createMediaStreamSource(stream);
       this.source.connect(analyser);
@@ -181,8 +188,9 @@ export class MicInput {
       }
 
       const buf = new Float32Array(analyser.fftSize);
+      const spectrum = new Float32Array(analyser.frequencyBinCount);
       this.tracker.reset();
-      this.timer = setInterval(() => this.frame(analyser, buf, ctx.sampleRate), FRAME_MS);
+      this.timer = setInterval(() => this.frame(analyser, buf, spectrum, ctx.sampleRate), FRAME_MS);
       this.starting = false;
       this.handlers.onState("listening", "Micrófono: escuchando");
     } catch {
@@ -216,21 +224,60 @@ export class MicInput {
     this.ctx = null;
     if (ctx && ctx.state !== "closed") void ctx.close().catch(() => undefined);
     this.setDetected(null);
+    this.resetChord();
     this.tracker.reset();
   }
 
-  private frame(analyser: AnalyserNode, buf: Float32Array, sampleRate: number): void {
-    analyser.getFloatTimeDomainData(buf as Float32Array<ArrayBuffer>);
+  private resetChord(): void {
+    this.target = null;
+    this.matchingFrames = 0;
+    this.heldChordLevel = 0;
+  }
+
+  private frame(analyser: AnalyserNode, samples: Float32Array, spectrum: Float32Array, sampleRate: number): void {
+    analyser.getFloatTimeDomainData(samples as Float32Array<ArrayBuffer>);
+    const buf = samples.subarray(-4096);
     const level = rms(buf);
     if (this.calibrating) {
       this.measureSensitivity(level, buf, sampleRate);
       return;
     }
+    const options = this.tracker.options;
+    const target = this.handlers.expectedChord?.() ?? null;
+    if (target !== this.target) {
+      this.target = target;
+      this.matchingFrames = 0;
+    }
+    // La cola de un acorde ya aceptado tampoco debe disparar la siguiente nota suelta.
+    if (this.heldChordLevel > 0) {
+      if (level >= options.minRms && level < this.heldChordLevel * options.onsetRatio) {
+        this.heldChordLevel = level;
+        return;
+      }
+      this.heldChordLevel = 0;
+      this.setDetected(null);
+    }
+    if (target && level >= options.minRms) {
+      analyser.getFloatFrequencyData(spectrum as Float32Array<ArrayBuffer>);
+      const matches = matchesChord(spectrum, sampleRate / analyser.fftSize, target, options.toleranceCents, options.minRms);
+      if (matches) {
+        this.matchingFrames++;
+        if (this.matchingFrames < options.stableFrames) return;
+        this.heldChordLevel = level;
+        this.matchingFrames = 0;
+        this.tracker.reset();
+        this.lastDetected = target;
+        this.handlers.onDetected(null, target);
+        this.handlers.onChord?.(target);
+        return;
+      }
+    }
+    this.matchingFrames = 0;
     // YIN solo se calcula si hay señal suficiente: en silencio no se gasta CPU.
     const pitch = level >= this.tracker.options.minRms ? detectPitch(buf, sampleRate) : null;
     const { emit, detected } = this.tracker.process({ rms: level, pitch }, performance.now());
     this.setDetected(detected);
-    if (emit !== null) this.handlers.onNote(emit);
+    if (emit !== null && !target) this.handlers.onNote(emit);
   }
 
   private setDetected(midi: number | null): void {
