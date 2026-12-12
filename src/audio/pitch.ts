@@ -38,9 +38,9 @@ export interface PitchEstimate {
 }
 
 export interface PitchOptions {
-  /** Frecuencia mínima a detectar (Hz). Por defecto 60 (≈ Si1). */
+  /** Frecuencia mínima a detectar (Hz). Por defecto 52 Hz. */
   minFreq?: number;
-  /** Frecuencia máxima a detectar (Hz). Por defecto 2100 (≈ Do7). */
+  /** Frecuencia máxima a detectar (Hz). Por defecto 2800 Hz. */
   maxFreq?: number;
   /** Umbral absoluto de YIN. Por defecto 0.15. */
   threshold?: number;
@@ -48,6 +48,8 @@ export interface PitchOptions {
 
 /** Máximo de muestras que se integran: acota el coste de CPU. */
 const MAX_WINDOW = 2048;
+export const MIC_LOW = 33; // La1
+export const MIC_HIGH = 100; // Mi7
 /** Por debajo de esto la estimación no es fiable (bloque demasiado corto). */
 const MIN_WINDOW = 1024;
 
@@ -65,8 +67,8 @@ export function detectPitch(
   sampleRate: number,
   options: PitchOptions = {},
 ): PitchEstimate | null {
-  const minFreq = options.minFreq ?? 60;
-  const maxFreq = options.maxFreq ?? 2100;
+  const minFreq = options.minFreq ?? 52;
+  const maxFreq = options.maxFreq ?? 2800;
   const threshold = options.threshold ?? 0.15;
 
   const tauMin = Math.max(2, Math.floor(sampleRate / maxFreq));
@@ -86,25 +88,20 @@ export function detectPitch(
     }
     running += d;
     cmnd[tau] = running === 0 ? 1 : (d * tau) / running;
-  }
-
-  let tau = -1;
-  for (let t = tauMin; t < tauMax; t++) {
-    if (cmnd[t]! < threshold) {
-      while (t + 1 < tauMax && cmnd[t + 1]! < cmnd[t]!) t++;
-      tau = t;
-      break;
+    // Ya conocemos los dos vecinos del primer mínimo válido.
+    if (tau > tauMin && cmnd[tau - 1] < threshold && cmnd[tau] >= cmnd[tau - 1]) {
+      return interpolatePitch(cmnd, tau - 1, sampleRate);
     }
   }
-  if (tau === -1) {
-    // Ningún mínimo claro: se toma el mejor candidato; el llamador lo descartará por su baja claridad.
-    let best = tauMin;
-    for (let t = tauMin; t < tauMax; t++) if (cmnd[t]! < cmnd[best]!) best = t;
-    tau = best;
-  }
 
+  let best = tauMin;
+  for (let t = tauMin; t < tauMax; t++) if (cmnd[t] < cmnd[best]) best = t;
+  return interpolatePitch(cmnd, best, sampleRate);
+}
+
+function interpolatePitch(cmnd: Float32Array, tau: number, sampleRate: number): PitchEstimate | null {
   let better = tau;
-  if (tau > 1 && tau < tauMax - 1) {
+  if (tau > 1 && tau < cmnd.length - 1) {
     const a = cmnd[tau - 1]!;
     const b = cmnd[tau]!;
     const c = cmnd[tau + 1]!;

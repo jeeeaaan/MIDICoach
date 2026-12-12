@@ -1,7 +1,7 @@
 import { NoteTracker } from "./noteTracker";
 import type { TrackerOptions } from "./noteTracker";
-import { detectPitch, freqToMidi, rms } from "./pitch";
-import { matchesChord, octaveBalance } from "./chordDetector";
+import { detectPitch, freqToMidi, MIC_HIGH, MIC_LOW, rms } from "./pitch";
+import { analyzeChord, octaveBalance } from "./chordDetector";
 
 export type MicState = "off" | "starting" | "listening" | "calibrating" | "error";
 
@@ -13,6 +13,10 @@ export interface MicHandlers {
   onDetected(midi: number | null, chord?: readonly number[]): void;
   expectedChord?(): readonly number[] | null;
   onChord?(midis: readonly number[]): void;
+  onLevel?(level: number, noisy: boolean): void;
+  onUncertain?(): void;
+  onFeedback?(heard: number[], missing: number[], extra: number | null): void;
+  onDisconnect?(device: string): void;
 }
 
 /** Dependencias del navegador, inyectables para pruebas. */
@@ -26,8 +30,7 @@ const browserEnv = (): MicEnv => ({
   createContext: () => new AudioContext({ latencyHint: "interactive" }),
 });
 
-/** Cada cuántos ms se analiza el audio (≈ 25 veces por segundo). */
-const FRAME_MS = 40;
+const FRAME_MS = 25;
 
 /** Errores de getUserMedia traducidos a mensajes comprensibles. */
 export function describeMicError(err: unknown): string {
@@ -67,6 +70,10 @@ export class MicInput {
   private target: readonly number[] | null = null;
   private matchingFrames = 0;
   private heldChordLevel = 0;
+  private previousSpectrum?: Float32Array;
+  private previousChord: readonly number[] = [];
+  private noisyFrames = 0;
+  private device = "";
   private readonly octaveReferences = new Map<number, number>();
 
   constructor(handlers: MicHandlers, options: Partial<TrackerOptions> = {}, env?: MicEnv) {
@@ -86,6 +93,47 @@ export class MicInput {
 
   get active(): boolean {
     return this.stream !== null;
+  }
+
+  get deviceId(): string {
+    return this.device;
+  }
+
+  private get storageKey(): string {
+    return "midicoach.mic.v1." + this.device;
+  }
+
+  private restoreSensitivity(): boolean {
+    if (!this.device) return false;
+    try {
+      const saved = JSON.parse(localStorage.getItem(this.storageKey) ?? "null");
+      if (!Number.isFinite(saved?.threshold) || saved.threshold <= 0 || saved.threshold > 1) return false;
+      this.tracker.options.minRms = saved.threshold;
+      if (Array.isArray(saved.octaves)) {
+        for (const pair of saved.octaves) {
+          if (Array.isArray(pair) && Number.isInteger(pair[0]) && Number.isFinite(pair[1])) {
+            this.octaveReferences.set(pair[0], pair[1]);
+          }
+        }
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  resetSensitivity(): void {
+    if (!this.active || this.starting) return;
+    this.tracker.options.minRms = this.initialMinRms;
+    this.octaveReferences.clear();
+    this.resetChord();
+    try {
+      if (this.device) localStorage.removeItem(this.storageKey);
+    } catch {
+      this.finishCalibration("Restablecida solo para esta sesión.");
+      return;
+    }
+    this.finishCalibration("Sensibilidad predeterminada. Micrófono escuchando.");
   }
 
   setToleranceCents(cents: number): void {
@@ -115,7 +163,8 @@ export class MicInput {
     this.handlers.onState("listening", message);
   }
 
-  private measureSensitivity(level: number, buf: Float32Array, sampleRate: number): void {
+  private measureSensitivity(level: number, buf: Float32Array, sampleRate: number, analyser: AnalyserNode,
+    spectrum: Float32Array<ArrayBuffer>): void {
     const measurement = this.calibration!;
     if (measurement.floor === undefined) {
       measurement.levels.push(level);
@@ -123,7 +172,8 @@ export class MicInput {
         measurement.levels.sort((a, b) => a - b);
         // El percentil 90 descarta picos aislados durante la medición del ambiente.
         measurement.floor = Math.max(0.0005, measurement.levels[Math.floor(measurement.levels.length * 0.9)]);
-        this.handlers.onState("calibrating", "Toca una nota suave y mantenla un momento.");
+        const warning = measurement.floor > 0.025 ? "Hay mucho ruido. " : "";
+        this.handlers.onState("calibrating", warning + "Toca una nota suave y mantenla un momento.");
       }
       return;
     }
@@ -133,18 +183,30 @@ export class MicInput {
     if (midi !== measurement.midi || midi === null) measurement.tone.length = 0;
     measurement.midi = midi;
     if (midi !== null) measurement.tone.push(level);
-    if (measurement.tone.length >= 5) {
+    if (measurement.tone.length >= 200 / FRAME_MS && midi !== null) {
       const softLevel = Math.min(...measurement.tone);
       this.tracker.options.minRms = Math.sqrt(measurement.floor * softLevel);
-      this.finishCalibration("Sensibilidad ajustada. Micrófono escuchando.");
+      analyser.getFloatFrequencyData(spectrum);
+      this.rememberOctave(spectrum, sampleRate / analyser.fftSize, midi);
+      let saved = false;
+      if (this.device) {
+        try {
+          localStorage.setItem(this.storageKey, JSON.stringify({
+            threshold: this.tracker.options.minRms, octaves: [...this.octaveReferences],
+          }));
+          saved = true;
+        } catch { /* El ajuste sigue disponible en memoria. */ }
+      }
+      this.finishCalibration(saved ? "Sensibilidad ajustada y guardada." : "Sensibilidad ajustada para esta sesión.");
     } else if (measurement.attempts >= 6000 / FRAME_MS) {
       this.finishCalibration("La nota no se distinguió del ambiente. Acerca el micrófono y vuelve a calibrar.");
     }
   }
 
   /** Debe llamarse desde un gesto del usuario. Pide el permiso en este momento, no antes. */
-  async start(): Promise<void> {
-    if (this.active) return;
+  async start(deviceId = ""): Promise<void> {
+    if (this.active && (!deviceId || this.device === deviceId)) return;
+    if (this.active) this.release();
     const token = ++this.token;
     this.starting = true;
     const env = this.env ?? browserEnv();
@@ -154,7 +216,8 @@ export class MicInput {
     try {
       // Sin procesamiento del navegador: cancelar eco o ruido distorsiona las notas del piano.
       stream = await env.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+          ...(deviceId ? { deviceId: { exact: deviceId } } : {}) },
       });
     } catch (err) {
       if (token === this.token) {
@@ -169,9 +232,20 @@ export class MicInput {
       return;
     }
 
+    this.stream = stream;
+    const settings = stream.getAudioTracks()[0]?.getSettings?.();
+    this.device = settings?.deviceId || deviceId;
+    if (this.device === "default" || this.device === "communications") {
+      // El alias del sistema puede apuntar a otro micrófono en la próxima sesión.
+      const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      if (token !== this.token) return;
+      const physical = devices.find(d => d.kind === "audioinput" && settings?.groupId &&
+        d.groupId === settings.groupId && d.deviceId !== "default" && d.deviceId !== "communications");
+      this.device = physical?.deviceId ?? "";
+    }
+    const restored = this.restoreSensitivity();
     try {
       const ctx = env.createContext();
-      this.stream = stream;
       this.ctx = ctx;
       await ctx.resume();
       if (token !== this.token) return; // stop() ya liberó todo
@@ -183,7 +257,9 @@ export class MicInput {
       for (const t of stream.getAudioTracks()) {
         t.onended = () => {
           if (token !== this.token) return;
+          const lost = this.device;
           this.stop();
+          if (this.handlers.onDisconnect) return this.handlers.onDisconnect(lost);
           this.handlers.onState("error", "Se perdió la conexión con el micrófono.");
         };
       }
@@ -193,10 +269,10 @@ export class MicInput {
       this.tracker.reset();
       this.timer = setInterval(() => this.frame(analyser, buf, spectrum, ctx.sampleRate), FRAME_MS);
       this.starting = false;
-      this.handlers.onState("listening", "Micrófono: escuchando");
+      this.handlers.onState("listening", restored ? "Micrófono escuchando · Calibrado" : "Micrófono: escuchando");
     } catch {
-      this.release();
       if (token === this.token) {
+        this.release();
         this.starting = false;
         this.handlers.onState("error", "No se pudo iniciar el audio del micrófono en este navegador.");
       }
@@ -213,6 +289,9 @@ export class MicInput {
   }
 
   private release(): void {
+    this.device = "";
+    this.noisyFrames = 0;
+    this.handlers.onLevel?.(0, false);
     this.octaveReferences.clear();
     this.calibration = null;
     this.tracker.options.minRms = this.initialMinRms;
@@ -231,67 +310,75 @@ export class MicInput {
   }
 
   private resetChord(): void {
+    this.previousSpectrum = undefined;
+    this.previousChord = [];
     this.target = null;
     this.matchingFrames = 0;
     this.heldChordLevel = 0;
   }
 
-  private frame(analyser: AnalyserNode, samples: Float32Array, spectrum: Float32Array, sampleRate: number): void {
-    analyser.getFloatTimeDomainData(samples as Float32Array<ArrayBuffer>);
-    const buf = samples.subarray(-4096);
-    const level = rms(buf);
+  private frame(analyser: AnalyserNode, samples: Float32Array<ArrayBuffer>, spectrum: Float32Array<ArrayBuffer>, sampleRate: number): void {
+    analyser.getFloatTimeDomainData(samples);
+    const buf = samples.subarray(-Math.ceil(sampleRate * 0.075));
+    // Una ventana corta para el ataque conserva las repeticiones rápidas.
+    const level = rms(samples.subarray(-Math.ceil(sampleRate * 0.025)));
     const binHz = sampleRate / analyser.fftSize;
+    this.handlers.onLevel?.(level, this.noisyFrames >= 1000 / FRAME_MS);
     if (this.calibrating) {
-      const measurement = this.calibration!;
-      this.measureSensitivity(level, buf, sampleRate);
-      if (measurement.tone.length >= 5 && measurement.midi !== null) {
-        analyser.getFloatFrequencyData(spectrum as Float32Array<ArrayBuffer>);
-        this.rememberOctave(spectrum, binHz, measurement.midi);
-      }
+      this.measureSensitivity(level, buf, sampleRate, analyser, spectrum);
       return;
     }
     const options = this.tracker.options;
     const target = this.handlers.expectedChord?.() ?? null;
-    if (target !== this.target) {
+    const loud = level >= options.minRms;
+    if (target !== this.target || !loud) {
       this.target = target;
       this.matchingFrames = 0;
+      this.handlers.onFeedback?.([], [], null);
     }
-    // La cola de un acorde ya aceptado tampoco debe disparar la siguiente nota suelta.
-    if (this.heldChordLevel > 0) {
-      if (level >= options.minRms && level < this.heldChordLevel * options.onsetRatio) {
-        this.heldChordLevel = level;
-        return;
-      }
-      this.heldChordLevel = 0;
-      this.setDetected(null);
-    }
-    if (target && level >= options.minRms) {
-      analyser.getFloatFrequencyData(spectrum as Float32Array<ArrayBuffer>);
-      const matches = matchesChord(spectrum, binHz, target, options.toleranceCents, options.minRms,
-        this.octaveReferences.get(target[0]));
-      if (matches) {
-        this.matchingFrames++;
-        if (this.matchingFrames < options.stableFrames) return;
-        // En una tercera o quinta, el pico de la octava pertenece a la tecla grave.
-        const interval = target[1] - target[0];
-        if (target.length === 2 && interval >= 3 && interval <= 9) {
-          this.rememberOctave(spectrum, binHz, target[0]);
-        }
-        this.heldChordLevel = level;
+    if (!loud) this.resetChord();
+    const tail = this.heldChordLevel > 0 && level < this.heldChordLevel * options.onsetRatio;
+    this.heldChordLevel = tail ? level : 0;
+    if (target && loud) {
+      analyser.getFloatFrequencyData(spectrum);
+      const result = analyzeChord(spectrum, binHz, target, options.toleranceCents, options.minRms,
+        this.octaveReferences.get(target[0]), this.previousSpectrum);
+      const missing = target.filter(midi => !result.heard.includes(midi));
+      this.noisyFrames = result.heard.length ? 0 : this.noisyFrames + 1;
+      if (!result.complete || (tail && !result.rising)) {
         this.matchingFrames = 0;
-        this.tracker.reset();
-        this.lastDetected = target;
-        this.handlers.onDetected(null, target);
-        this.handlers.onChord?.(target);
+        this.lastDetected = result.heard;
+        this.handlers.onFeedback?.(result.heard, missing, result.extra);
         return;
       }
+      this.matchingFrames++;
+      if (this.matchingFrames < options.stableFrames) return;
+      const interval = target[1] - target[0];
+      if (target.length === 2 && interval >= 3 && interval <= 9) {
+        this.rememberOctave(spectrum, binHz, target[0]);
+      }
+      this.heldChordLevel = level;
+      this.previousSpectrum = spectrum.slice();
+      this.previousChord = target;
+      this.matchingFrames = 0;
+      this.tracker.reset();
+      this.lastDetected = target;
+      this.handlers.onFeedback?.([], [], null);
+      this.handlers.onDetected(null, target);
+      this.handlers.onChord?.(target);
+      return;
     }
-    this.matchingFrames = 0;
-    // YIN solo se calcula si hay señal suficiente: en silencio no se gasta CPU.
-    const pitch = level >= this.tracker.options.minRms ? detectPitch(buf, sampleRate) : null;
-    const { emit, detected } = this.tracker.process({ rms: level, pitch }, performance.now());
+
+    const pitch = loud ? detectPitch(buf, sampleRate) : null;
+    const midi = pitch ? freqToMidi(pitch.freq) : null;
+    this.noisyFrames = loud && !tail && (!pitch || pitch.clarity < options.minClarity) ? this.noisyFrames + 1 : 0;
+    if (this.noisyFrames === 5) this.handlers.onUncertain?.();
+    if (tail && (midi === null || this.previousChord.includes(midi) || !pitch || pitch.clarity < 0.93)) return;
+    if (tail) this.heldChordLevel = 0;
+    const inRange = midi !== null && midi >= MIC_LOW && midi <= MIC_HIGH;
+    const { emit, detected } = this.tracker.process({ rms: level, pitch: inRange ? pitch : null }, performance.now());
     this.setDetected(detected);
-    if (emit !== null && !target) this.handlers.onNote(emit);
+    if (emit !== null) this.handlers.onNote(emit);
   }
 
   private rememberOctave(spectrum: Float32Array, binHz: number, midi: number): void {

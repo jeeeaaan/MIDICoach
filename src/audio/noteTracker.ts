@@ -54,6 +54,9 @@ const MAX_LEGATO_SEMITONES = 5;
 export class NoteTracker {
   readonly options: TrackerOptions;
   private lastRms = 0;
+  private peak = 0;
+  private valley = 0;
+  private confirmedAt = -Infinity;
   private armedUntil = -Infinity;
   private candidate: number | null = null;
   private lastConfirmed: number | null = null;
@@ -64,6 +67,9 @@ export class NoteTracker {
   }
 
   reset(): void {
+    this.peak = 0;
+    this.valley = 0;
+    this.confirmedAt = -Infinity;
     this.lastConfirmed = null;
     this.lastRms = 0;
     this.armedUntil = -Infinity;
@@ -74,7 +80,10 @@ export class NoteTracker {
   process(frame: TrackerFrame, nowMs: number): TrackerResult {
     const o = this.options;
     const loud = frame.rms >= o.minRms;
-    const onset = loud && (this.lastRms < o.minRms || frame.rms > this.lastRms * o.onsetRatio);
+    // Una segunda pulsación puede subir gradualmente durante varios fotogramas.
+    const rebound = this.lastConfirmed !== null && this.valley < this.peak * 0.55 &&
+      frame.rms > this.valley * o.onsetRatio && nowMs - this.confirmedAt >= 100;
+    const onset = loud && (this.lastRms < o.minRms || frame.rms > this.lastRms * o.onsetRatio || rebound);
     this.lastRms = frame.rms;
 
     if (!loud) {
@@ -84,10 +93,17 @@ export class NoteTracker {
       return { emit: null, detected: null };
     }
     if (onset) {
+      this.peak = frame.rms;
       this.lastConfirmed = null;
       this.armedUntil = nowMs + o.armWindowMs;
       this.candidate = null;
       this.count = 0;
+    }
+    if (frame.rms > this.peak) {
+      this.peak = frame.rms;
+      this.valley = frame.rms;
+    } else {
+      this.valley = Math.min(this.valley, frame.rms);
     }
 
     const p = frame.pitch;
@@ -112,6 +128,8 @@ export class NoteTracker {
     const legato = interval > 0 && interval <= MAX_LEGATO_SEMITONES;
     if ((nowMs <= this.armedUntil || legato) && this.count >= o.stableFrames) {
       this.lastConfirmed = midi;
+      this.confirmedAt = nowMs;
+      this.valley = frame.rms;
       this.armedUntil = -Infinity;
       return { emit: midi, detected: midi };
     }

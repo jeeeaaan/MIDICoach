@@ -2,7 +2,10 @@ import type { NoteEvent } from "./motor";
 import type { ParsedSong, ParsedTrack } from "./midiFile";
 
 export function microphoneExercise(): ParsedSong {
-  const groups = [[60, 64], [60, 67], [60, 72], [60, 64, 67], [60], [62], [64], [64]];
+  const groups = [
+    [60, 64], [60, 67], [60, 72], [60, 64, 67], [60], [62], [64], [64],
+    [60, 64, 67], [60, 64, 67, 69],
+  ];
   const notes = groups.flatMap((group, time) => group.map(midi => ({
     midi, time, duration: 0.75, velocity: 0.8, track: 0,
   })));

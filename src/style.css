@@ -235,6 +235,29 @@ a.btn {
   border-color: var(--ok);
 }
 
+#micSettings {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+#micDevice {
+  max-width: min(320px, 68vw);
+}
+
+#micLevel {
+  width: 96px;
+  accent-color: var(--ok);
+}
+
+.mic-row .pill {
+  overflow-wrap: anywhere;
+}
+
+.mic-bar #micNoise, .mic-bar #micRange, .mic-bar #micStuck {
+  color: var(--warn);
+}
+
 .mic-status.error {
   color: var(--bad);
   border-color: var(--bad);

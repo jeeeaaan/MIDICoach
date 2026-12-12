@@ -54,7 +54,18 @@ export async function runPracticeChecks(frame, filename, log) {
   const destination = ctx.createMediaStreamDestination();
   const devices = win().navigator.mediaDevices;
   const original = Object.getOwnPropertyDescriptor(devices, "getUserMedia");
-  Object.defineProperty(devices, "getUserMedia", { configurable: true, value: async () => destination.stream });
+  const originalList = Object.getOwnPropertyDescriptor(devices, "enumerateDevices");
+  let available = ["Piano", "Escritorio"];
+  let currentTrack;
+  Object.defineProperty(devices, "enumerateDevices", { configurable: true, value: async () =>
+    available.map(deviceId => ({ kind: "audioinput", deviceId, label: deviceId })) });
+  Object.defineProperty(devices, "getUserMedia", { configurable: true, value: async ({ audio }) => {
+    const deviceId = audio.deviceId?.exact ?? "Piano";
+    const stream = destination.stream.clone();
+    currentTrack = stream.getAudioTracks()[0];
+    currentTrack.getSettings = () => ({ deviceId });
+    return stream;
+  } });
   try {
     const sample = await fetch("/samples/salamander/Ds4.mp3");
     const source = ctx.createBufferSource();
@@ -72,6 +83,7 @@ export async function runPracticeChecks(frame, filename, log) {
     hum.connect(humGain);
     humGain.connect(destination);
     hum.start();
+    click("micOptions");
     click("micCalibrate");
     await until(() => el("micStatus").textContent.includes("Toca una nota suave"), "Medir ruido ambiente");
     await until(() => el("micStatus").textContent.includes("no se distinguió"), "Rechazar una medición sin nota");
@@ -94,6 +106,19 @@ export async function runPracticeChecks(frame, filename, log) {
     await until(() => el("micStatus").textContent.includes("Sensibilidad ajustada"), "Calibrar con una nota suave");
     reference.stop();
     await new Promise(resolve => setTimeout(resolve, 250));
+    select("micDevice", "Escritorio");
+    await until(() => el("micStatus").textContent.includes("escuchando"), "Cambiar de micrófono");
+    check(!el("micStatus").textContent.includes("Calibrado"), "Las calibraciones se aíslan por dispositivo");
+    select("micDevice", "Piano");
+    await until(() => el("micStatus").textContent.includes("Calibrado"), "Recuperar la calibración guardada");
+    available = ["Escritorio"];
+    currentTrack.dispatchEvent(new Event("ended"));
+    await until(() => !el("micRetry").hidden, "Detectar desconexión");
+    await until(() => el("micDevice").options.length === 2, "Actualizar las entradas disponibles");
+    available.push("Piano");
+    devices.dispatchEvent(new Event("devicechange"));
+    await until(() => el("micStatus").textContent.includes("Calibrado"), "Reconectar tras devicechange");
+    check(currentTrack.getSettings().deviceId === "Piano", "Se recupera el micrófono original al reconectarlo");
     check(el("errors").textContent === "0" && el("done").textContent === "0 / 15", "Calibrar conserva el progreso");
     click("play");
     await until(() => el("expected").textContent.includes("Mi4"), "Esperar Mi4 con micrófono");
@@ -130,44 +155,58 @@ export async function runPracticeChecks(frame, filename, log) {
     await until(() => el("expected").textContent.includes("Do4"), "Empezar el ejercicio de acordes");
     await playKeys([60]);
     await playKeys([60, 65]);
-    check(el("done").textContent === "0 / 13", "Do solo y Do + Fa no completan Do + Mi");
+    check(el("done").textContent === "0 / 20", "Do solo y Do + Fa no completan Do + Mi");
     await playKeys([60, 64], 1400);
-    check(el("done").textContent === "2 / 13", "Do + Mi sostenido avanza una sola vez");
+    check(el("done").textContent === "2 / 20", "Do + Mi sostenido avanza una sola vez");
     await playKeys([60, 67]);
-    check(el("done").textContent === "4 / 13", "El micrófono reconoce Do + Sol");
+    check(el("done").textContent === "4 / 20", "El micrófono reconoce Do + Sol");
     await until(() => el("state").textContent.includes("Esper"), "Esperar la octava");
     await playKeys([60]);
-    check(el("done").textContent === "4 / 13", "Los armónicos de Do4 solo no completan la octava");
+    check(el("done").textContent === "4 / 20", "Los armónicos de Do4 solo no completan la octava");
     await playKeys([60, 72]);
-    check(el("done").textContent === "6 / 13", "El micrófono reconoce Do4 + Do5");
+    check(el("done").textContent === "6 / 20", "El micrófono reconoce Do4 + Do5");
     await until(() => el("state").textContent.includes("Esper"), "Esperar la tríada");
     await playKeys([60, 64, 67]);
-    check(el("done").textContent === "9 / 13", "El micrófono reconoce la tríada de Do");
+    check(el("done").textContent === "9 / 20", "El micrófono reconoce la tríada de Do");
     await until(() => el("state").textContent.includes("Esper"), "Esperar la melodía");
     const melody = playSoft(261.63);
     for (const [frequency, completed] of [[261.63, 10], [293.66, 11], [329.63, 12]]) {
       melody.frequency.value = frequency;
-      await until(() => el("done").textContent === completed + " / 13", "Avanzar la melodía ligada a " + completed);
+      await until(() => el("done").textContent === completed + " / 20", "Avanzar la melodía ligada a " + completed);
       await until(() => el("state").textContent.includes("Esper"), "Esperar la siguiente nota de la melodía");
     }
     melody.stop();
     await new Promise(resolve => setTimeout(resolve, 250));
     await playKeys([64]);
-    check(el("done").textContent === "13 / 13" && el("errors").textContent === "0",
-      "La melodía ligada y el Mi repetido completan el ejercicio sin errores");
+    check(el("done").textContent === "13 / 20" && el("errors").textContent === "0",
+      "La melodía ligada y el Mi repetido avanzan sin errores");
+    await until(() => el("state").textContent.includes("Esper"), "Esperar las notas compartidas");
+    const shared = [261.63, 329.63, 392].map(playSoft);
+    await until(() => el("done").textContent === "16 / 20", "Reconocer el acorde compartido");
+    await until(() => el("state").textContent.includes("Esper"), "Esperar el acorde de cuatro notas");
+    await until(() => el("micFeedback").textContent.includes("Faltan La4"), "Indicar la nota que falta");
+    shared.push(playSoft(440));
+    await until(() => el("done").textContent === "20 / 20", "Añadir La4 sin soltar las tres teclas anteriores");
+    shared.forEach(tone => tone.stop());
+    check(el("errors").textContent === "0", "Cuatro notas simultáneas completan el ejercicio");
+    await new Promise(resolve => setTimeout(resolve, 250));
     click("restart");
     click("micSequential");
     await until(() => !el("play").disabled, "Volver a iniciar después de completar el ejercicio");
     click("play");
     await playKeys([64]);
-    check(el("done").textContent === "0 / 13" && el("expected").textContent === "Do4",
+    check(el("done").textContent === "0 / 20" && el("expected").textContent === "Do4",
       "El modo nota por nota conserva el Mi y pide el Do");
     await playKeys([60]);
-    check(el("done").textContent === "2 / 13", "La segunda tecla completa el acorde fuera de la ventana normal");
+    check(el("done").textContent === "2 / 20", "La segunda tecla completa el acorde fuera de la ventana normal");
+    click("micReset");
+    check(el("micStatus").textContent.includes("predeterminada"), "Restablecer la sensibilidad");
     click("micStop");
     click("demo");
-    check(destination.stream.getTracks().every(track => track.readyState === "ended"), "Detener el micrófono libera la entrada");
+    check(currentTrack.readyState === "ended", "Detener el micrófono libera la entrada");
   } finally {
+    if (originalList) Object.defineProperty(devices, "enumerateDevices", originalList);
+    else delete devices.enumerateDevices;
     if (original) Object.defineProperty(devices, "getUserMedia", original);
     else delete devices.getUserMedia;
     destination.stream.getTracks().forEach(track => track.stop());

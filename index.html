@@ -114,16 +114,22 @@
       <div class="mic-row">
         <span id="micStatus" class="pill mic-status" role="status" aria-live="polite">Micrófono desactivado</span>
         <span id="micNote" class="pill" title="Nota que se oye ahora">Se oye: —</span>
-        <button id="micCalibrate" class="btn ghost" type="button" disabled>Calibrar sensibilidad</button>
+        <meter id="micLevel" min="0" max="1" value="0" aria-label="Nivel de entrada del micrófono"></meter>
         <button id="micExercise" class="btn ghost" type="button" title="Carga un ejercicio corto como canción actual">Cargar ejercicio</button>
         <label class="toggle"><input type="checkbox" id="micSequential" /> Acordes nota por nota</label>
-        <button id="micStop" class="btn ghost" type="button" title="Apaga el micrófono y vuelve al teclado MIDI">
-          Detener micrófono
-        </button>
+        <button id="micOptions" class="btn ghost" type="button" aria-expanded="false" aria-controls="micSettings">Configurar micrófono</button>
+        <button id="micStop" class="btn ghost" type="button">Detener micrófono</button>
       </div>
-      <p class="hint">
-        Toca el acorde completo y suelta las teclas entre acordes. Si cuesta reconocerlo, activa «Acordes nota por nota».
-      </p>
+      <div class="mic-row" id="micSettings" hidden>
+        <label>Entrada <select id="micDevice" aria-label="Micrófono de entrada"></select></label>
+        <button id="micCalibrate" class="btn ghost" type="button" disabled>Calibrar sensibilidad</button>
+        <button id="micReset" class="btn ghost" type="button" disabled>Restablecer sensibilidad</button>
+        <button id="micRetry" class="btn ghost" type="button" hidden>Reconectar</button>
+      </div>
+      <p class="hint" id="micFeedback" hidden></p>
+      <p class="hint" id="micNoise" role="status" hidden>Ruido continuo. Acerca el micrófono al piano o vuelve a calibrar.</p>
+      <p class="hint" id="micRange" hidden></p>
+      <p class="hint" id="micStuck" hidden>Si cuesta reconocer el acorde, activa «Acordes nota por nota» y toca cada tecla por separado.</p>
     </section>
 
     <section class="song" aria-label="Canción" id="songView">
@@ -427,12 +433,14 @@
             <em>Entrada de notas</em>; el navegador pedirá permiso para usar el micrófono en ese momento.
           </p>
           <ul>
-            <li>Con <em>Cargar ejercicio</em> puedes probar acordes, notas ligadas y repeticiones. El ejercicio sustituye a la canción actual.</li>
+            <li><em>Cargar ejercicio</em> sustituye la canción actual por una prueba de 20 notas. Al final mantén Do4, Mi4 y Sol4 y añade La4 cuando el último acorde llegue al teclado.</li>
             <li>Toca juntas las notas del acorde que indica <em>Toca</em>. Mantenlas un instante y suelta antes del siguiente acorde. La práctica espera hasta reconocer el conjunto. Los intentos incompletos o dudosos no suman errores.</li>
             <li>Las octavas, las notas muy graves o cercanas y los acordes grandes pueden confundirse. Activa <em>Acordes nota por nota</em> para tocar cada tecla por separado, en cualquier orden y sin límite de tiempo. <em>Toca</em> muestra las que faltan. Al cambiar esta opción se reinicia el acorde en curso.</li>
             <li>Puedes ligar notas a una distancia de hasta cinco semitonos, como Do–Fa. Para saltos mayores, marca el inicio de la siguiente nota. Para repetir una tecla, vuelve a pulsarla.</li>
-            <li>Si cuesta detectar notas suaves, pulsa <em>Calibrar sensibilidad</em>. Guarda silencio dos segundos y toca una nota suave cuando se indique. El ajuste dura hasta que apagues el micrófono. Si estabas practicando, reanuda la canción al terminar.</li>
-            <li>Detecta aproximadamente de Si1 a Do7. Las notas más graves o más agudas no se reconocen.</li>
+            <li>En <em>Configurar micrófono</em> elige la entrada y comprueba que el medidor se mueve cuando tocas. Si el dispositivo se desconecta, la práctica se pausa. Vuelve a conectarlo y pulsa <em>Reanudar</em> cuando esté escuchando.</li>
+            <li>Para <em>Calibrar sensibilidad</em>, guarda silencio dos segundos y toca una nota suave. El navegador guarda el ajuste para ese dispositivo cuando lo puede identificar. <em>Restablecer sensibilidad</em> lo elimina.</li>
+            <li>El rango aproximado es de La1 a Mi7. Si hay notas fuera de ese rango, puedes cambiar al teclado MIDI o elegir otro tramo.</li>
+            <li>El panel indica qué notas del acorde detecta y cuáles faltan. Una señal dudosa deja la práctica en espera. Si la resonancia oculta un cambio de acorde, levanta el pedal y vuelve a tocar.</li>
             <li>Funciona mejor en un lugar silencioso, con el micrófono cerca del piano y sin música de fondo. Con ruido puede fallar o registrar errores falsos.</li>
             <li>Tarda un poco más en responder que un teclado MIDI y es menos fiable.</li>
             <li>En este modo el audio de la canción está desactivado y el teclado MIDI no avanza la práctica.</li>

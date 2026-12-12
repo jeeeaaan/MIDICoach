@@ -57,7 +57,7 @@ describe("tolerancia en cents", () => {
 
 describe("detectPitch (YIN)", () => {
   it("detecta notas de todo el rango soportado con error menor a 5 cents", () => {
-    for (const midi of [36, 40, 48, 60, 69, 72, 84, 96]) {
+    for (const midi of [33, 36, 40, 48, 60, 69, 72, 84, 96, 100]) {
       const f = midiToFreq(midi);
       const est = detectPitch(tone(f), SR);
       assert.ok(est, `sin resultado para ${midi}`);

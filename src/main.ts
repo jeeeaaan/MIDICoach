@@ -1,6 +1,7 @@
 import "./style.css";
 import type { PlayableNote } from "./audio/backing";
 import { MicInput } from "./audio/micInput";
+import { MIC_LOW, MIC_HIGH } from "./audio/pitch";
 import type { MicState } from "./audio/micInput";
 import { SongAudio } from "./audio/songAudio";
 import { fingeringGroups, suggestBothHands, suggestFingering } from "./automaticFingering";
@@ -53,6 +54,16 @@ const els = {
   calibrate: $<HTMLButtonElement>("calibrate"),
   inputMode: $<HTMLSelectElement>("inputMode"),
   micBar: $("micBar"),
+  micDevice: $<HTMLSelectElement>("micDevice"),
+  micOptions: $<HTMLButtonElement>("micOptions"),
+  micSettings: $("micSettings"),
+  micReset: $<HTMLButtonElement>("micReset"),
+  micRetry: $<HTMLButtonElement>("micRetry"),
+  micLevel: $<HTMLMeterElement>("micLevel"),
+  micFeedback: $("micFeedback"),
+  micRange: $("micRange"),
+  micNoise: $("micNoise"),
+  micStuck: $("micStuck"),
   micStatus: $("micStatus"),
   micNote: $("micNote"),
   micStop: $<HTMLButtonElement>("micStop"),
@@ -491,6 +502,7 @@ function rebuildEngine(): void {
     });
   }
   engine = next;
+  updateMicRange();
   stage.setNotes(sessionNotes, next.groups, sessionOmitted, notes);
   els.play.disabled = false;
   els.restart.disabled = false;
@@ -831,6 +843,59 @@ function noteOn(midi: number): void {
 
 type InputMode = "midi" | "mic";
 let inputMode: InputMode = "midi";
+let micLost: string | null = null;
+let deviceQuery = 0;
+let waitingChord: readonly number[] | null = null;
+let waitingSince = 0;
+
+function updateMicRange(): void {
+  const outside = engine instanceof PracticeEngine && inputMode === "mic"
+    ? engine.groups.filter(group => group.midis.some(m => m < MIC_LOW || m > MIC_HIGH)).length : 0;
+  els.micRange.hidden = !outside;
+  els.micRange.textContent = outside
+    ? `Hay notas fuera de La1–Mi7 en ${outside} ${outside === 1 ? "pasaje" : "pasajes"}. Elige otro tramo o usa MIDI.` : "";
+}
+
+function openMicSettings(open: boolean): void {
+  els.micSettings.hidden = !open;
+  els.micOptions.setAttribute("aria-expanded", String(open));
+}
+
+async function refreshMicDevices(): Promise<void> {
+  if (inputMode !== "mic" || !navigator.mediaDevices?.enumerateDevices) return;
+  const query = ++deviceQuery;
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    if (query !== deviceQuery || inputMode !== "mic") return;
+    const inputs = devices.filter(d => d.kind === "audioinput" && d.deviceId);
+    els.micDevice.replaceChildren(new Option("Predeterminado del sistema", ""));
+    for (const [index, device] of inputs.entries()) {
+      if (device.deviceId === "default" || device.deviceId === "communications") continue;
+      els.micDevice.add(new Option(device.label || `Micrófono ${index + 1}`, device.deviceId));
+    }
+    const selected = micLost ?? mic.deviceId;
+    if (Array.from(els.micDevice.options).some(option => option.value === selected)) els.micDevice.value = selected;
+    if (micLost !== null && inputs.some(d => !micLost || d.deviceId === micLost)) {
+      switchMic(micLost);
+    }
+  } catch {
+    els.micDevice.replaceChildren(new Option("Predeterminado del sistema", ""));
+  }
+}
+
+function switchMic(id: string): void {
+  engine?.pause();
+  micLost = null;
+  deviceQuery++;
+  mic.stop();
+  void mic.start(id);
+}
+
+function micFeedback(message: string): void {
+  if (els.micFeedback.textContent === message) return;
+  els.micFeedback.textContent = message;
+  els.micFeedback.hidden = !message;
+}
 
 const MIC_STATE_CLASS: Record<MicState, string> = {
   off: "",
@@ -854,6 +919,32 @@ function playMicNotes(midis: readonly number[]): void {
 }
 
 const mic = new MicInput({
+  onDisconnect: id => {
+    if (inputMode !== "mic") return;
+    engine?.pause();
+    micLost = id;
+    els.micRetry.hidden = false;
+    els.micStatus.textContent = "Micrófono desconectado. Esperando conexión…";
+    openMicSettings(true);
+    void refreshMicDevices();
+  },
+  onLevel: (level, noisy) => {
+    els.micLevel.value = Math.min(1, Math.sqrt(level * 4));
+    els.micNoise.hidden = !noisy || mic.calibrating;
+  },
+  onUncertain: () => micFeedback("Señal incierta. Toca una tecla con claridad."),
+  onFeedback: (heard, missing, extra) => {
+    if (!missing.length && extra === null) {
+      micFeedback("");
+      return;
+    }
+    const parts = [];
+    els.micNote.textContent = "Se oye: " + (heard.map(noteName).join(" + ") || "-");
+    if (missing.length) parts.push("Faltan " + missing.map(noteName).join(" + "));
+    if (extra !== null) parts.push("Posible tecla extra " + noteName(extra));
+    if (!heard.length && extra === null) parts.unshift("Señal incierta");
+    micFeedback(parts.join(" · "));
+  },
   expectedChord: () => {
     if (els.micSequential.checked || !(engine instanceof PracticeEngine)) return null;
     // Analizar también antes de la ventana permite consumir un ataque adelantado
@@ -863,13 +954,23 @@ const mic = new MicInput({
     const notes = snapshot.currentGroup?.midis;
     return notes && notes.length > 1 ? notes : null;
   },
-  onNote: midi => playMicNotes([midi]),
+  onNote: midi => {
+    const group = engine instanceof PracticeEngine ? engine.acceptingGroup() : null;
+    if (group) micFeedback(group.midis.includes(midi) ? "" : `Tecla equivocada · ${noteName(midi)}`);
+    playMicNotes([midi]);
+  },
   onChord: playMicNotes,
   onDetected: (midi, chord) => {
+    if (midi !== null) micFeedback("");
     const heard = chord ? chord.map(noteName).join(" + ") : midi === null ? "-" : noteName(midi);
     els.micNote.textContent = `Se oye: ${heard}`;
   },
   onState: (state, message) => {
+    els.micReset.disabled = state !== "listening";
+    els.micDevice.disabled = state === "starting" || state === "calibrating";
+    els.micRetry.hidden = true;
+    micFeedback("");
+    if (state === "listening") void refreshMicDevices();
     els.micStatus.textContent = message;
     els.micCalibrate.disabled = state !== "listening" && state !== "calibrating";
     els.micCalibrate.textContent = state === "calibrating" ? "Cancelar calibración" : "Calibrar sensibilidad";
@@ -889,6 +990,9 @@ function setInputMode(next: InputMode): void {
   }
   if (next === inputMode) return;
   inputMode = next;
+  micLost = null;
+  deviceQuery++;
+  updateMicRange();
   if (engine instanceof PracticeEngine) engine.setSequentialChord(next === "mic" && els.micSequential.checked);
   els.inputMode.value = next;
   els.micBar.hidden = next !== "mic";
@@ -915,6 +1019,11 @@ if (!MicInput.supported()) {
   }
 }
 els.inputMode.addEventListener("change", () => setInputMode(els.inputMode.value === "mic" ? "mic" : "midi"));
+els.micOptions.addEventListener("click", () => openMicSettings(Boolean(els.micSettings.hidden)));
+els.micDevice.addEventListener("change", () => switchMic(els.micDevice.value));
+els.micRetry.addEventListener("click", () => switchMic(micLost ?? ""));
+els.micReset.addEventListener("click", () => mic.resetSensitivity());
+navigator.mediaDevices?.addEventListener("devicechange", refreshMicDevices);
 els.micStop.addEventListener("click", () => setInputMode("midi"));
 els.micSequential.addEventListener("change", () => {
   if (engine instanceof PracticeEngine) engine.setSequentialChord(inputMode === "mic" && els.micSequential.checked);
@@ -922,7 +1031,7 @@ els.micSequential.addEventListener("change", () => {
 els.micExercise.addEventListener("click", () => {
   songRequest++;
   loadSong(microphoneExercise(), "mic-exercise-v1");
-  say("Pulsa Iniciar y toca las notas que aparecen juntas. Suelta las teclas entre acordes.", "info");
+  say("Pulsa Iniciar. En el último acorde mantén Do, Mi y Sol y añade La cuando llegue al teclado.", "info");
 });
 els.micCalibrate.addEventListener("click", () => {
   if (mic.calibrating) {
@@ -1036,7 +1145,7 @@ els.seek.addEventListener("input", () => {
 });
 
 function togglePlay(): void {
-  if (!engine || editingNote || mic.calibrating) return;
+  if (!engine || editingNote || mic.calibrating || (inputMode === "mic" && !mic.active)) return;
   const state = engine.getSnapshot().state;
   if (state === "idle") engine.start();
   else if (state === "running" || state === "waiting") engine.pause();
@@ -1196,7 +1305,15 @@ function updatePanel(snap: EngineSnapshot | null): void {
   const playLabel =
     state === "idle" ? "Iniciar" : state === "paused" ? "Reanudar" : state === "finished" ? "Terminó" : "Pausar";
   setText(els.play, "play", playLabel);
-  els.play.disabled = !engine || state === "finished" || Boolean(editingNote) || mic.calibrating;
+  const chord = inputMode === "mic" && !els.micSequential.checked && state === "waiting"
+    ? snap?.currentGroup?.midis ?? null : null;
+  if (chord !== waitingChord) {
+    waitingChord = chord;
+    waitingSince = performance.now();
+  }
+  els.micStuck.hidden = !chord || chord.length < 2 || performance.now() - waitingSince < 5000;
+  els.play.disabled = !engine || state === "finished" || Boolean(editingNote) || mic.calibrating ||
+    (inputMode === "mic" && !mic.active);
 }
 
 renderKeysSelect();

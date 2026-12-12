@@ -3,13 +3,18 @@ import assert from "node:assert/strict";
 import { NoteTracker } from "../src/audio/noteTracker";
 import type { TrackerFrame } from "../src/audio/noteTracker";
 import { MicInput } from "../src/audio/micInput";
-import { matchesChord } from "../src/audio/chordDetector";
+import { analyzeChord } from "../src/audio/chordDetector";
+
 import type { MicEnv, MicState } from "../src/audio/micInput";
 import { detectPitch, midiToFreq, rms } from "../src/audio/pitch";
 import { PracticeEngine } from "../src/motor/index";
 import type { NoteEvent } from "../src/motor/index";
 
 const FRAME = 40;
+
+function matchesChord(...args: Parameters<typeof analyzeChord>): boolean {
+  return analyzeChord(...args).complete;
+}
 
 const note = (midi: number, rms = 0.2, clarity = 0.95, cents = 0): TrackerFrame => ({
   rms,
@@ -29,6 +34,33 @@ function run(frames: TrackerFrame[], tracker = new NoteTracker()): number[] {
 const repeat = (f: TrackerFrame, n: number): TrackerFrame[] => Array.from({ length: n }, () => f);
 
 describe("Detección de acordes", () => {
+  it("separa una resonancia del pedal de una tecla extra que vuelve a sonar", () => {
+    const before = new Float32Array(4096).fill(-100);
+    before[262] = -35;
+    before[330] = -30;
+    const after = before.slice();
+    after[330] = -37;
+    after[392] = -34;
+    const analyze = () => analyzeChord(after, 1, [60, 67], 35, 0.01, undefined, before);
+    assert.equal(analyze().complete, true);
+    assert.equal(analyze().rising, true);
+    after[330] = -28;
+    assert.equal(analyze().complete, false);
+    assert.equal(analyze().extra, 64);
+  });
+
+  it("reconoce un bajo débil y señala la nota que falta en un acorde de cuatro teclas", () => {
+    const spectrum = new Float32Array(4096).fill(-100);
+    spectrum[65] = -65;
+    spectrum[131] = -40;
+    spectrum[196] = -45;
+    spectrum[330] = -35;
+    spectrum[392] = -40;
+    const result = analyzeChord(spectrum, 1, [36, 64, 67, 69], 35, 0.01);
+    assert.deepEqual(result.heard, [36, 64, 67]);
+    assert.equal(result.complete, false);
+  });
+
   it("distingue el refuerzo de Do5 cuando el micrófono atenúa los parciales agudos", () => {
     const spectrum = new Float32Array(4096).fill(-100);
     spectrum[262] = -35;
@@ -55,6 +87,12 @@ describe("Detección de acordes", () => {
 });
 
 describe("NoteTracker", () => {
+  it("detecta una repetición rápida que sube de volumen en dos pasos sin silencio", () => {
+    const tracker = new NoteTracker();
+    const levels = [0.3, 0.3, 0.29, 0.23, 0.14, 0.1, 0.14, 0.19, 0.19, 0.18];
+    const events = levels.map((level, i) => tracker.process(note(60, level), i * 25).emit);
+    assert.deepEqual(events.filter(midi => midi !== null), [60, 60]);
+  });
   it("confirma una nota estable una sola vez", () => {
     assert.deepEqual(run([...repeat(silence, 3), ...repeat(note(60), 10)]), [60]);
   });
