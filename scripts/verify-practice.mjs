@@ -60,7 +60,8 @@ try {
   browser = spawn(browserPath, ["--headless=new", "--no-first-run", "--disable-gpu", "--in-process-gpu",
     "--autoplay-policy=no-user-gesture-required",
     ...(process.env.MIDICOACH_ISOLATED_RUNNER === "1" ? ["--no-sandbox"] : []),
-    `--user-data-dir=${profile}`, `http://127.0.0.1:${port}${route}`], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+    // Aislar la prueba de pestañas de inicio que pueden ocultarla y suspender el dibujo.
+    `--user-data-dir=${profile}`, `--app=http://127.0.0.1:${port}${route}`], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
   let diagnostics = "";
   browser.stderr.on("data", chunk => { diagnostics = (diagnostics + chunk).slice(-2048); });
   const body = await Promise.race([

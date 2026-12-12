@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fingeringGroups, suggestBothHands, suggestFingering } from "../src/automaticFingering";
+import {
+  fingeringGroups, generateTrackFingering, refreshTrackFingerings, suggestBothHands, suggestFingering,
+} from "../src/automaticFingering";
 import { demoSong } from "../src/demo";
 import {
   DEMO_FINGERING, indexFingeringNotes, midiFingeringKey, parseFingering,
@@ -42,6 +44,73 @@ test("usa el contenido del MIDI como clave y restaura las asignaciones válidas"
 const melody = (midis: number[]): NoteEvent[] => midis.map((midi, index) => ({
   midi, sourceId: `0:${index}`, time: index * 0.25, duration: 0.2,
 }));
+
+test("al omitir Sol#1, la izquierda sostiene Sol#2 y la derecha conserva el arpegio", () => {
+  const passage = melody([56, 60, 66, 56, 61, 64, 56, 61, 63, 54, 60, 63]);
+  for (const time of [0, 1.5]) {
+    for (const midi of [32, 44]) passage.push({ midi, time, duration: 1.5 });
+  }
+  // El extremo agudo impide que se transponga la pista entera.
+  passage.push({ midi: 96, time: 5, duration: 0.2 });
+  const track = passage.map((n, i) => ({ ...n, track: 0, sourceId: `0:${i}` }));
+  const wide = { lo: 21, hi: 108 };
+  const small = { lo: 36, hi: 96 };
+  const { notes, omitted } = adaptNotesToRange(track, small);
+  assert.deepEqual(omitted.map(n => n.midi), [32, 32]);
+  const state = readSongFingering(null, null, false);
+  generateTrackFingering(state, track, 0, wide, "both");
+  assert.equal(state.automatic.get("0:13")?.finger, 1);
+  const restored = readSongFingering(serializeSongFingering(state), null, false);
+  const selected = new Set([0]);
+  assert.equal(refreshTrackFingerings(restored, notes, selected, small), true);
+  assert.equal(refreshTrackFingerings(restored, notes, selected, small), false);
+  for (const note of omitted) assert.equal(restored.automatic.has(note.sourceId!), false);
+  for (const id of ["0:13", "0:15"]) {
+    assert.equal(restored.automatic.get(id)?.hand, "left");
+    assert.ok([2, 3, 4].includes(restored.automatic.get(id)!.finger));
+  }
+  for (const note of track.slice(0, 12)) assert.equal(restored.automatic.get(note.sourceId)?.hand, "right");
+  refreshTrackFingerings(restored, track, selected, wide);
+  assert.deepEqual(restored.automatic, state.automatic);
+});
+
+test("la izquierda puede tomar el arpegio si la derecha tendría que abrir más de una octava", () => {
+  const notes = [59, 62, 66, 59, 62, 66, 59, 63, 66, 59, 63, 66, 59, 64, 67]
+    .map((midi, i) => ({ midi, time: i * 0.39, duration: 0.39, sourceId: `0:${i}` }));
+  notes.push(
+    { midi: 47, time: 0, duration: 5.85, sourceId: "0:15" },
+    { midi: 71, time: 9 * 0.39, duration: 1.17, sourceId: "0:16" },
+    { midi: 72, time: 12 * 0.39, duration: 3.5, sourceId: "0:17" },
+  );
+  const { suggestions, skipped } = suggestBothHands(notes, new Map());
+  assert.equal(skipped, 0);
+  assert.equal(suggestions.get("0:9")?.hand, "right");
+  assert.deepEqual(suggestions.get("0:12"), { hand: "left", finger: 1 });
+  assert.deepEqual(suggestions.get("0:15"), { hand: "left", finger: 5 });
+});
+
+test("cambiar el rango preserva correcciones, borrados, otras pistas y tramos personalizados", () => {
+  const track = melody([32, 44, 46, 96]).map(n => ({ ...n, track: 0 }));
+  const wide = { lo: 21, hi: 108 };
+  const small = { lo: 36, hi: 96 };
+  const { notes } = adaptNotesToRange(track, small);
+  const state = readSongFingering(null, null, false);
+  const edit = { hand: "left", finger: 4 } as const;
+  state.manual.set("0:0", edit);
+  state.manual.set("0:1", edit);
+  state.manual.set("0:2", null);
+  state.automatic.set("1:0", edit);
+  generateTrackFingering(state, track, 0, wide, "left");
+  refreshTrackFingerings(state, notes, new Set([0]), small);
+  const visible = visibleFingering(state);
+  assert.deepEqual(visible.get("0:0"), edit);
+  assert.deepEqual(visible.get("0:1"), edit);
+  assert.equal(visible.has("0:2"), false);
+  assert.deepEqual(visible.get("1:0"), edit);
+  generateTrackFingering(state, notes, 0, small, "right", { start: 0.75, end: 0.75 });
+  assert.equal(refreshTrackFingerings(state, track, new Set([0]), wide), false);
+  assert.equal(state.automatic.get("0:3")?.hand, "right");
+});
 
 test("elige el dedo de una nota larga teniendo en cuenta los ataques hasta que termina", () => {
   const notes = melody([48, 52, 60]);

@@ -1,6 +1,8 @@
 import type { ParsedTrack } from "./midiFile";
+import { isUsableRange, type KeyRange } from "./motor/octaves";
 
 export type Hand = "left" | "right";
+export type GenerationHand = Hand | "both";
 export type Finger = 1 | 2 | 3 | 4 | 5;
 export interface Fingering {
   hand: Hand;
@@ -10,6 +12,8 @@ export interface Fingering {
 export interface SongFingering {
   manual: Map<string, Fingering | null>;
   automatic: Map<string, Fingering>;
+  // Solo es seguro regenerar una pista completa si conocemos la mano elegida.
+  wholeTracks?: Map<number, KeyRange & { hand: GenerationHand }>;
 }
 
 export const DEMO_FINGERING_KEY = "demo-1";
@@ -86,7 +90,19 @@ export function readSongFingering(raw: string | null, legacy: string | null, dem
   if (data && typeof data === "object" && "manual" in data && "automatic" in data) {
     const manual = fingeringEntries(data.manual, true);
     const automatic = fingeringEntries(data.automatic, false);
-    if (manual && automatic) return { manual, automatic };
+    if (manual && automatic) {
+      const state: SongFingering = { manual, automatic };
+      if ("wholeTracks" in data && data.wholeTracks && typeof data.wholeTracks === "object") {
+        for (const [track, config] of Object.entries(data.wholeTracks)) {
+          if (!/^\d+$/.test(track) || !config || typeof config !== "object") continue;
+          const { lo, hi, hand } = config;
+          if (!isUsableRange({ lo, hi }) || !["left", "right", "both"].includes(hand)) continue;
+          state.wholeTracks ??= new Map();
+          state.wholeTracks.set(Number(track), { lo, hi, hand });
+        }
+      }
+      return state;
+    }
   }
   const saved = parseFingering(legacy);
   const manual = new Map<string, Fingering | null>(saved ?? (demo ? DEMO_FINGERING : undefined));
@@ -97,8 +113,11 @@ export function readSongFingering(raw: string | null, legacy: string | null, dem
   return { manual, automatic: new Map() };
 }
 
-export function serializeSongFingering({ manual, automatic }: SongFingering): string {
-  return JSON.stringify({ manual: Object.fromEntries(manual), automatic: Object.fromEntries(automatic) });
+export function serializeSongFingering({ manual, automatic, wholeTracks }: SongFingering): string {
+  return JSON.stringify({
+    manual: Object.fromEntries(manual), automatic: Object.fromEntries(automatic),
+    wholeTracks: wholeTracks && Object.fromEntries(wholeTracks),
+  });
 }
 
 export function visibleFingering({ manual, automatic }: SongFingering): Map<string, Fingering> {

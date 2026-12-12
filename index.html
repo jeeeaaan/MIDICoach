@@ -29,66 +29,59 @@
             <span aria-hidden="true">⚙</span>&nbsp;Ajustes
           </button>
           <div id="settings" class="settings" role="dialog" aria-label="Ajustes" hidden>
-            <h2>Entrada y sonido</h2>
-            <div class="group" role="group" aria-label="Piano">
-              <select id="devices" aria-label="Dispositivo MIDI de entrada" title="Teclado MIDI que se usa para practicar" disabled>
-                <option>Sin dispositivos</option>
-              </select>
-              <select
-                id="inputMode"
-                aria-label="Entrada de notas"
-                title="Cómo tocas: con un teclado MIDI o con el micrófono (experimental)"
-              >
-                <option value="midi">Teclado MIDI</option>
-                <option value="mic">Micrófono (experimental)</option>
-              </select>
+            <div class="settings-heading">
+              <h2>Ajustes</h2>
+              <button type="button" class="btn ghost" id="closeSettings" aria-label="Cerrar ajustes">×</button>
             </div>
-            <div class="group audio-control" role="group" aria-label="Audio">
-              <label id="audioLabel" class="toggle" title="Conecta un teclado MIDI para activar el audio">
-                <input id="audio" type="checkbox" disabled />
-                <span>Audio</span>
+            <section class="settings-section" aria-labelledby="inputHeading">
+              <h3 id="inputHeading">Entrada</h3>
+              <label class="field">
+                <span>Cómo tocas</span>
+                <select id="inputMode" aria-label="Entrada de notas">
+                  <option value="midi">Teclado MIDI</option>
+                  <option value="mic">Micrófono (experimental)</option>
+                </select>
               </label>
-              <input
-                id="volume"
-                type="range"
-                min="0"
-                max="100"
-                value="70"
-                aria-label="Volumen"
-                title="Volumen del audio de la canción"
-                disabled
-              />
-            </div>
-            <h2>Teclado</h2>
-            <label class="field">
-              <span>Tamaño del teclado</span>
-              <select id="keys" aria-label="Tamaño del teclado" title="Número de teclas de tu piano"></select>
-            </label>
-            <button
-              id="calibrate"
-              class="btn ghost"
-              type="button"
-              title="Pulsa la tecla más grave y luego la más aguda de tu piano"
-            >
-              Calibrar
-            </button>
-            <p class="hint">Calibrar mide el rango real de tu piano pulsando su tecla más grave y la más aguda.</p>
-            <label class="field">
-              <span>Tolerancia del micrófono</span>
-              <select
-                id="micTolerance"
-                aria-label="Tolerancia de afinación del micrófono"
-                title="Cuánto puede desafinar tu piano respecto a la nota exacta (100 cents = un semitono)"
-              >
-                <option value="20">Estricta (±20 cents)</option>
-                <option value="35" selected>Normal (±35 cents)</option>
-                <option value="45">Amplia (±45 cents)</option>
-              </select>
-            </label>
-            <div class="field">
-              <span>Última tecla detectada</span>
-              <span id="lastKey" class="pill" title="Última tecla detectada">Tecla: —</span>
-            </div>
+              <label class="field" id="midiField">
+                <span>Dispositivo MIDI</span>
+                <select id="devices" aria-label="Dispositivo MIDI de entrada" disabled>
+                  <option>Sin dispositivos</option>
+                </select>
+              </label>
+              <label class="field" id="toleranceField" hidden>
+                <span>Tolerancia de afinación</span>
+                <select id="micTolerance" aria-label="Tolerancia de afinación del micrófono"
+                  title="100 cents equivalen a un semitono">
+                  <option value="20">Estricta (±20 cents)</option>
+                  <option value="35" selected>Normal (±35 cents)</option>
+                  <option value="45">Amplia (±45 cents)</option>
+                </select>
+              </label>
+            </section>
+            <section class="settings-section" aria-labelledby="keyboardHeading">
+              <h3 id="keyboardHeading">Teclado</h3>
+              <label class="field">
+                <span>Tamaño del teclado</span>
+                <select id="keys" aria-label="Tamaño del teclado"></select>
+              </label>
+              <div class="calibration-row">
+                <button id="calibrate" class="btn ghost" type="button"
+                  title="Pulsa la tecla más grave y luego la más aguda de tu piano">Calibrar</button>
+                <span id="lastKey" class="pill" title="Última tecla detectada">Tecla: —</span>
+              </div>
+            </section>
+            <section class="settings-section" aria-labelledby="soundHeading">
+              <h3 id="soundHeading">Sonido</h3>
+              <div class="audio-control">
+                <label id="audioLabel" class="toggle">
+                  <input id="audio" type="checkbox" disabled />
+                  <span>Audio</span>
+                </label>
+                <input id="volume" type="range" min="0" max="100" value="70" aria-label="Volumen" disabled />
+                <output id="volumeValue" for="volume">70 %</output>
+              </div>
+              <p class="hint" id="audioHint"></p>
+            </section>
             <button id="installApp" class="btn ghost" type="button" hidden>Instalar MIDICoach</button>
           </div>
         </div>
@@ -126,10 +119,16 @@
 
     <section class="song" aria-label="Canción" id="songView">
       <div id="songHeading" class="song-heading">
-      <p id="songInfo" class="song-info">
-        Abre un archivo .mid o prueba la canción de ejemplo para empezar.
-      </p>
-      <button id="clearSection" class="btn ghost" type="button" hidden>Tramo A–B · Quitar</button>
+        <p id="songInfo" class="song-info">
+          Abre un archivo .mid o prueba la canción de ejemplo para empezar.
+        </p>
+        <button id="enterFullscreen" class="btn ghost" type="button" title="Pantalla completa" aria-label="Pantalla completa">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>
+          </svg>
+          <span>Pantalla completa</span>
+        </button>
+        <button id="clearSection" class="btn ghost" type="button" hidden>Tramo A–B · Quitar</button>
       </div>
       <p id="adapt" class="adapt" hidden></p>
     </section>
@@ -152,28 +151,7 @@
       <div id="countInDisplay" class="count-in" role="status" aria-label="Cuenta de entrada" hidden></div>
     </main>
 
-    <footer class="panel" id="panelView">
-      <div class="controls">
-        <label class="mode-control" for="mode">
-          <span>Modo</span>
-          <select id="mode" aria-label="Modo de funcionamiento" title="Practicar espera tus notas; Escuchar reproduce la canción completa">
-            <option value="practice">Practicar</option>
-            <option value="listen">Escuchar</option>
-          </select>
-        </label>
-        <button id="play" class="btn primary" type="button" title="Inicia, pausa o reanuda (barra espaciadora)" disabled>Iniciar</button>
-        <button id="restart" class="btn ghost" type="button" title="Vuelve al inicio de la canción" disabled>Reiniciar</button>
-        <label id="practiceSpeedControl" class="mode-control" for="practiceSpeed" hidden>
-          <span>Velocidad</span>
-          <select id="practiceSpeed">
-            <option value="0.5">50 %</option>
-            <option value="0.75">75 %</option>
-            <option value="1" selected>100 %</option>
-          </select>
-        </label>
-      </div>
-
-
+    <footer class="panel" id="panelView" aria-label="Reproducción">
       <div class="progress-wrap" title="Porcentaje de notas completadas">
         <div
           class="progress"
@@ -200,26 +178,57 @@
           hidden
         />
         <span id="pct">0 %</span>
+        <span id="listenTime" hidden></span>
+      </div>
+
+      <div class="controls" role="group" aria-label="Controles de reproducción">
+        <button id="restart" class="btn ghost" type="button" title="Reiniciar" aria-label="Reiniciar" disabled>
+          <span aria-hidden="true">↺</span>
+        </button>
+        <button id="play" class="btn primary" type="button" title="Inicia, pausa o reanuda (barra espaciadora)" disabled>
+          <span id="playLabel">Iniciar</span>
+        </button>
+        <select id="mode" aria-label="Modo de funcionamiento" title="Practicar espera tus notas. Escuchar reproduce la canción completa.">
+          <option value="practice">Practicar</option>
+          <option value="listen">Escuchar</option>
+        </select>
+        <select id="practiceSpeed" aria-label="Velocidad de práctica" title="Velocidad de práctica" hidden>
+          <option value="0.5">50 %</option>
+          <option value="0.75">75 %</option>
+          <option value="1" selected>100 %</option>
+        </select>
+        <button id="listenAudio" class="btn" type="button" aria-pressed="false" hidden>Audio</button>
       </div>
 
       <dl class="stats">
-        <div title="Estado de la práctica"><dt>Estado</dt><dd id="state">Listo</dd></div>
+        <div><dt class="sr-only">Estado</dt><dd id="state">Listo</dd></div>
         <div title="Notas completadas / total de notas"><dt>Notas</dt><dd id="done">0 / 0</dd></div>
-        <div title="Teclas equivocadas desde el inicio"><dt>Errores</dt><dd id="errors">0</dd></div>
-        <div class="expected" title="Nota o acorde que debes tocar ahora"><dt>Toca</dt><dd id="expected">—</dd></div>
+        <div id="errorStat" title="Teclas equivocadas desde el inicio"><dt>Errores</dt><dd id="errors">0</dd></div>
+        <div id="expectedStat" class="expected" title="Nota o acorde que debes tocar ahora" hidden><dt>Toca</dt><dd id="expected">—</dd></div>
       </dl>
+      <button id="practiceOptionsTitle" class="btn ghost" type="button" aria-expanded="false" aria-controls="practiceOptions">
+        <span id="optionsLabel">Opciones</span>
+      </button>
+      <button id="exitFullscreen" class="btn ghost" type="button" aria-label="Salir de pantalla completa" title="Salir de pantalla completa (Esc)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/>
+        </svg>
+        Salir
+      </button>
       <section id="practiceReport" class="practice-report" aria-labelledby="practiceReportTitle" hidden>
         <h2 id="practiceReportTitle">Resumen de práctica</h2>
         <p id="practiceReportTotals"></p>
         <ol id="practiceReportPassages" aria-label="Pasajes con más fallos" hidden></ol>
       </section>
-      <details id="practiceOptions" class="practice-options" hidden>
-        <summary id="practiceOptionsTitle">Opciones de práctica</summary>
+      <section id="practiceOptions" class="practice-options" aria-labelledby="practiceOptionsTitle" hidden>
+        <div id="optionPicker" class="option-picker" role="group" aria-label="Opciones de práctica">
+          <button type="button" id="tracksChoice" aria-controls="tracks" aria-pressed="true">Pistas</button>
+          <button type="button" id="sectionChoice" aria-controls="practiceSection" aria-pressed="false">Tramo A–B</button>
+          <button type="button" id="fingeringChoice" aria-controls="fingeringPanel" aria-pressed="false">Digitación</button>
+        </div>
         <div class="practice-options-body">
-          <h3>Pistas</h3>
           <div id="tracks" class="tracks" role="group" aria-label="Pistas a practicar"></div>
-          <details id="practiceSection" class="practice-section" hidden>
-            <summary>Tramo A–B</summary>
+          <div id="practiceSection" class="practice-section" hidden>
             <div class="group">
               <label class="mode-control" for="practiceScope">Alcance</label>
               <select id="practiceScope">
@@ -235,67 +244,72 @@
                 <label class="mode-control"><input id="practiceCountIn" type="checkbox" /> Cuenta de entrada (4 pulsos)</label>
               </div>
             </div>
-          </details>
-          <div id="fingeringControls" class="group" hidden>
-            <button id="editFingering" class="btn ghost" type="button" aria-controls="fingeringEditor" aria-expanded="false">Editar digitación</button>
-            <label class="mode-control"><input id="showFingering" type="checkbox" checked /> Mostrar digitación</label>
           </div>
-          <section id="fingeringEditor" class="fingering-editor" aria-label="Editar digitación" hidden>
-            <div class="group">
-              <label class="mode-control" for="fingeringNote">Nota</label>
-              <select id="fingeringNote"></select>
-              <button id="nextMissingFinger" class="btn ghost" type="button">Siguiente nota sin digitación</button>
-              <span id="missingFingerCount" class="hint" role="status"></span>
-              <label class="mode-control" for="fingeringHand">Mano</label>
-              <select id="fingeringHand">
-                <option value="right">Derecha</option>
-                <option value="left">Izquierda</option>
-              </select>
-              <label class="mode-control" for="fingeringFinger">Dedo</label>
-              <select id="fingeringFinger">
-                <option value="">Sin asignar</option>
-                <option value="1">1 · Pulgar</option>
-                <option value="2">2 · Índice</option>
-                <option value="3">3 · Medio</option>
-                <option value="4">4 · Anular</option>
-                <option value="5">5 · Meñique</option>
-              </select>
-              <button id="releaseFingering" class="btn ghost" type="button" hidden>Permitir sugerencia</button>
+          <div id="fingeringPanel" hidden>
+            <div id="fingeringControls" class="group">
+              <button id="editFingering" class="btn ghost" type="button" aria-controls="fingeringEditor" aria-expanded="false">Editar digitación</button>
+              <label class="mode-control"><input id="showFingering" type="checkbox" checked /> Mostrar digitación</label>
             </div>
-            <p class="hint">Toca una nota descendente o selecciónala en la lista. Los cambios se guardan en este navegador.</p>
-            <div class="group fingering-generate">
-              <label class="mode-control" for="fingeringTrack">Pista</label>
-              <select id="fingeringTrack"></select>
-              <label class="mode-control" for="automaticHand">Mano para generar</label>
-              <select id="automaticHand">
-                <option value="right">Derecha</option>
-                <option value="left">Izquierda</option>
-                <option value="both">Ambas manos</option>
-              </select>
-              <label class="mode-control"><input id="fingeringFragment" type="checkbox" /> Solo un fragmento</label>
-              <div id="fingeringBounds" class="group" hidden>
-                <label class="mode-control" for="fingeringStart">Desde</label>
-                <select id="fingeringStart"></select>
-                <label class="mode-control" for="fingeringEnd">Hasta</label>
-                <select id="fingeringEnd"></select>
-              </div>
-              <button id="generateFingering" class="btn ghost" type="button">Generar digitación</button>
-            </div>
-            <details id="repetitionOptions" hidden>
-              <summary>Copiar digitación a las repeticiones del tramo</summary>
-              <p class="hint">El patrón empieza en «Desde». Elige su última nota o acorde. Se buscarán repeticiones en la misma pista hasta «Hasta».</p>
+            <section id="fingeringEditor" class="fingering-editor" aria-label="Editar digitación" hidden>
               <div class="group">
-                <label class="mode-control" for="patternEnd">Fin del patrón</label>
-                <select id="patternEnd"></select>
-                <button id="previewRepetitions" class="btn ghost" type="button">Ver repeticiones</button>
-                <button id="applyRepetitions" class="btn primary" type="button" hidden>Aplicar a las repeticiones</button>
+                <label class="mode-control" for="fingeringNote">Nota</label>
+                <select id="fingeringNote"></select>
+                <button id="nextMissingFinger" class="btn ghost" type="button">Siguiente nota sin digitación</button>
+                <span id="missingFingerCount" class="hint" role="status"></span>
+                <label class="mode-control" for="fingeringHand">Mano</label>
+                <select id="fingeringHand">
+                  <option value="right">Derecha</option>
+                  <option value="left">Izquierda</option>
+                </select>
+                <label class="mode-control" for="fingeringFinger">Dedo</label>
+                <select id="fingeringFinger">
+                  <option value="">Sin asignar</option>
+                  <option value="1">1 · Pulgar</option>
+                  <option value="2">2 · Índice</option>
+                  <option value="3">3 · Medio</option>
+                  <option value="4">4 · Anular</option>
+                  <option value="5">5 · Meñique</option>
+                </select>
+                <button id="releaseFingering" class="btn ghost" type="button" hidden>Permitir sugerencia</button>
               </div>
-              <p id="repetitionPreview" class="hint" role="status" hidden></p>
-            </details>
-            <p id="fingeringStatus" class="hint" role="status" hidden></p>
-          </section>
+              <p class="hint">Toca una nota descendente o selecciónala en la lista. Los cambios se guardan en este navegador.</p>
+              <details id="generationOptions">
+                <summary>Sugerencias automáticas</summary>
+                <div class="group fingering-generate">
+                  <label class="mode-control" for="fingeringTrack">Pista</label>
+                  <select id="fingeringTrack"></select>
+                  <label class="mode-control" for="automaticHand">Mano para generar</label>
+                  <select id="automaticHand">
+                    <option value="right">Derecha</option>
+                    <option value="left">Izquierda</option>
+                    <option value="both">Ambas manos</option>
+                  </select>
+                  <label class="mode-control"><input id="fingeringFragment" type="checkbox" /> Solo un fragmento</label>
+                  <div id="fingeringBounds" class="group" hidden>
+                    <label class="mode-control" for="fingeringStart">Desde</label>
+                    <select id="fingeringStart"></select>
+                    <label class="mode-control" for="fingeringEnd">Hasta</label>
+                    <select id="fingeringEnd"></select>
+                  </div>
+                  <button id="generateFingering" class="btn ghost" type="button">Generar digitación</button>
+                </div>
+                <details id="repetitionOptions" hidden>
+                  <summary>Copiar digitación a las repeticiones del tramo</summary>
+                  <p class="hint">El patrón empieza en «Desde». Elige su última nota o acorde. Se buscarán repeticiones en la misma pista hasta «Hasta».</p>
+                  <div class="group">
+                    <label class="mode-control" for="patternEnd">Fin del patrón</label>
+                    <select id="patternEnd"></select>
+                    <button id="previewRepetitions" class="btn ghost" type="button">Ver repeticiones</button>
+                    <button id="applyRepetitions" class="btn primary" type="button" hidden>Aplicar a las repeticiones</button>
+                  </div>
+                  <p id="repetitionPreview" class="hint" role="status" hidden></p>
+                </details>
+              </details>
+              <p id="fingeringStatus" class="hint" role="status" hidden></p>
+            </section>
+          </div>
         </div>
-      </details>
+      </section>
     </footer>
 
     <section id="help" class="help" aria-labelledby="helpTitle" hidden>
@@ -330,7 +344,7 @@
               <code>.mid</code> o <code>.midi</code>. Si solo quieres probar, usa <em>Probar una canción</em>.
             </li>
             <li>
-              <strong>Elige qué practicar.</strong> Abre <em>Opciones de práctica</em> bajo el teclado y marca las pistas que quieres tocar (por ejemplo, una por cada mano).
+              <strong>Elige qué practicar.</strong> Abre <em>Opciones</em> bajo el teclado y marca las pistas que quieres tocar (por ejemplo, una por cada mano).
             </li>
             <li>
               <strong>Pulsa <em>Iniciar</em>.</strong> Las notas caen hacia el teclado. Cuando llegan abajo, la canción
@@ -339,7 +353,7 @@
           </ol>
           <p>
             Sin piano también puedes practicar con las teclas dibujadas en pantalla. Para reproducir la canción completa
-            sin ninguna entrada, elige <em>Modo → Escuchar</em> y activa <em>Audio</em>: no necesitas conectar un piano.
+            sin ninguna entrada, elige <em>Escuchar</em> y activa <em>Audio</em> en la barra inferior.
           </p>
         </details>
 
@@ -372,12 +386,12 @@
         <details id="ayuda-tramos" class="help-topic">
           <summary>Repetir un pasaje</summary>
           <ol>
-            <li>En <em>Opciones de práctica</em>, marca las pistas que quieres tocar y abre <em>Tramo A–B</em> debajo de ellas.</li>
+            <li>En <em>Opciones</em>, marca las pistas que quieres tocar y elige <em>Tramo A–B</em>.</li>
             <li>En <em>Alcance</em>, elige <em>Tocar el tramo una vez</em> o <em>Repetir A–B</em>. Indica la primera nota o acorde en <em>A · Desde</em> y el último en <em>B · Hasta</em>. Ambos se incluyen.</li>
             <li>Antes de pulsar <em>Iniciar</em>, puedes activar <em>Cuenta de entrada (4 pulsos)</em>. Verás la cuenta antes de tocar y al empezar cada vuelta. Los pulsos suenan si <em>Audio</em> está activo.</li>
           </ol>
           <p>Al acertar B, el modo de repetición vuelve a A. Para practicar desde el principio y seguir hasta el final, elige <em>Canción completa</em>.</p>
-          <p>El control <em>Velocidad</em>, junto a <em>Reiniciar</em>, permite practicar al 50 %, 75 % o 100 %. Puedes ajustarlo durante la práctica sin perder la posición. La canción sigue esperando las teclas correctas.</p>
+          <p>El selector de velocidad junto a <em>Practicar</em> permite tocar al 50 %, 75 % o 100 %. Puedes ajustarlo durante la práctica sin perder la posición. La canción sigue esperando las teclas correctas.</p>
         </details>
 
         <details id="ayuda-digitacion" class="help-topic">
@@ -385,9 +399,10 @@
           <p><em>Siguiente nota sin digitación</em> recorre las notas tocables de las pistas de práctica y vuelve al inicio al llegar al final. Omite las que tienen dedo y las que marcaste como <em>Sin asignar</em>.</p>
           <p>Para reutilizar una digitación, corrige la primera aparición del patrón y marca <em>Solo un fragmento</em>. En <em>Desde</em> elige el comienzo del patrón y en <em>Hasta</em> el final del tramo que quieres revisar. Abre <em>Copiar digitación a las repeticiones del tramo</em>, indica dónde termina la primera aparición y pulsa <em>Ver repeticiones</em>. La búsqueda compara las mismas notas y acordes en el mismo orden y con tiempos de entrada similares. Al aplicar, los cambios se guardan como manuales y se conservan las excepciones que ya editaste.</p>
           <p>Si una pista contiene las dos manos, elige <em>Ambas manos</em> en <em>Mano para generar</em>. Las sugerencias tienen en cuenta las teclas que siguen pulsadas y respetan tus asignaciones manuales.</p>
-          <p>Abre <em>Opciones de práctica</em> bajo el teclado y pulsa <em>Editar digitación</em>. Elige una nota en la lista o tócala en la zona de notas descendentes. Asigna la mano y el dedo o elige <em>Sin asignar</em> para quitarlo.</p>
+          <p>El editor muestra solo las notas que puedes tocar, en la octava adaptada. Si generas una pista completa y cambias el rango del teclado, se recalculan sus sugerencias. Para digitaciones anteriores o por fragmentos, vuelve a generar el tramo que quieras adaptar.</p>
+          <p>Abre <em>Opciones → Digitación</em> bajo el teclado y pulsa <em>Editar digitación</em>. Elige una nota en la lista o tócala en la zona de notas descendentes. Asigna la mano y el dedo o elige <em>Sin asignar</em> para quitarlo.</p>
           <p>Las indicaciones van del 1 (pulgar) al 5 (meñique). El fondo es morado para la mano izquierda y azul para la derecha. Si el número queda al lado de una nota corta o estrecha, la línea indica a cuál pertenece. Usa <em>Mostrar digitación</em> para ocultar o mostrar los números mientras practicas.</p>
-          <p>Para obtener sugerencias, selecciona la pista y <em>Mano para generar</em>, y pulsa <em>Generar digitación</em>. Puedes usar <em>Solo un fragmento</em> y elegir <em>Desde</em> y <em>Hasta</em> si la mano cambia a lo largo de una pista. Si un pasaje supera el alcance que admite el generador, puedes editarlo a mano.</p>
+          <p>Abre <em>Sugerencias automáticas</em>, selecciona la pista y <em>Mano para generar</em>, y pulsa <em>Generar digitación</em>. Puedes usar <em>Solo un fragmento</em> y elegir <em>Desde</em> y <em>Hasta</em> si la mano cambia a lo largo de una pista. Si un pasaje supera el alcance que admite el generador, puedes editarlo a mano.</p>
           <p>Al volver a generar, se respetan tus correcciones y borrados. Elige <em>Permitir sugerencia</em> si quieres que la aplicación vuelva a proponer un dedo para esa nota.</p>
         </details>
 
@@ -501,13 +516,15 @@
             <dd>Mide el rango exacto de tu piano. Úsalo si tu teclado no coincide con ninguno de los tamaños de la lista.</dd>
             <dt>Última tecla detectada (en Ajustes)</dt>
             <dd>Muestra la última tecla que pulsaste. Sirve para comprobar que el piano responde.</dd>
-            <dt>Pistas (en Opciones de práctica)</dt>
+            <dt>Pistas (en Opciones)</dt>
             <dd>En Practicar eliges qué partes vas a tocar. Deja al menos una marcada. En Escuchar se reproducen todas las pistas y tu selección se conserva para cuando vuelvas a Practicar.</dd>
             <dt>Modo</dt>
             <dd>Practicar espera cada nota o acorde. Escuchar reproduce la canción completa sin esperar entradas. Cambiar de modo vuelve al inicio.</dd>
             <dt>Iniciar / Pausar / Reanudar</dt>
             <dd>Controla la práctica o la reproducción. También funciona la barra espaciadora.</dd>
-            <dt>Reiniciar</dt>
+            <dt>Pantalla completa</dt>
+            <dd>Usa el botón junto al nombre de la canción para ampliar el piano. Toca la zona de notas o mueve el ratón para ver los controles. Pulsa Salir o Esc para volver sin perder tu posición.</dd>
+            <dt>↺ Reiniciar</dt>
             <dd>Vuelve al inicio de la canción o del tramo seleccionado. En Practicar reinicia el progreso, los errores y el resumen de la sesión.</dd>
             <dt>Tramo A–B y velocidad</dt>
             <dd>Consulta <a href="#ayuda-tramos">Práctica por tramos</a> para configurar el pasaje, el ritmo y la cuenta de entrada.</dd>

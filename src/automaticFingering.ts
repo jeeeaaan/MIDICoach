@@ -1,4 +1,5 @@
-import type { Finger, Fingering, Hand } from "./fingering";
+import { visibleFingering, type Finger, type Fingering, type GenerationHand, type Hand, type SongFingering } from "./fingering";
+import type { KeyRange } from "./motor/octaves";
 import { groupNotes } from "./motor/chords";
 import type { NoteEvent, NoteGroup } from "./motor/types";
 import { isBlackKey } from "./noteNames";
@@ -211,6 +212,51 @@ export function fingeringGroups(notes: readonly NoteEvent[], fragment?: Fingerin
   return fragment ? groups.filter((group) => group.time >= fragment.start && group.time <= fragment.end) : groups;
 }
 
+export function generateTrackFingering(
+  state: SongFingering, playable: readonly NoteEvent[], track: number, range: KeyRange,
+  hand: GenerationHand, fragment?: FingeringFragment,
+): { applied: number; skipped: number } {
+  const notes = playable.filter(note => note.track === track);
+  const previous = fragment ? visibleFingering(state) : undefined;
+  const { suggestions, skipped } = hand === "both"
+    ? suggestBothHands(notes, state.manual, fragment, previous)
+    : suggestFingering(notes, hand, state.manual, fragment, previous);
+  if (fragment) {
+    // Una pista editada por tramos puede mezclar varias elecciones de mano.
+    state.wholeTracks?.delete(track);
+    for (const group of fingeringGroups(notes, fragment)) {
+      for (const note of group.notes) if (note.sourceId) state.automatic.delete(note.sourceId);
+    }
+  } else {
+    state.wholeTracks ??= new Map();
+    state.wholeTracks.set(track, { lo: range.lo, hi: range.hi, hand });
+    // También se descartan las propuestas de teclas que ya no caben.
+    for (const id of state.automatic.keys()) {
+      if (id.startsWith(`${track}:`)) state.automatic.delete(id);
+    }
+  }
+  let applied = 0;
+  for (const [id, suggestion] of suggestions) {
+    if (state.manual.get(id)) continue;
+    state.automatic.set(id, suggestion);
+    if (!state.manual.has(id)) applied++;
+  }
+  return { applied, skipped };
+}
+
+export function refreshTrackFingerings(
+  state: SongFingering, playable: readonly NoteEvent[], tracks: ReadonlySet<number>, range: KeyRange,
+): boolean {
+  let changed = false;
+  for (const track of tracks) {
+    const saved = state.wholeTracks?.get(track);
+    if (!saved || (saved.lo === range.lo && saved.hi === range.hi)) continue;
+    generateTrackFingering(state, playable, track, range, saved.hand);
+    changed = true;
+  }
+  return changed;
+}
+
 interface HandPosition {
   sounding: readonly NoteEvent[];
   center: number;
@@ -243,9 +289,26 @@ function handCost(previous: HandPosition, next: HandPosition, attacks: NoteEvent
   const movement = Math.abs(next.center - previous.center);
   const rest = time - previous.lastAttack;
   // Favorece mantener la posición entre ataques cercanos y penaliza aperturas con teclas aún pulsadas.
-  return 0.13 * span + 1.4 * Math.max(0, span - 12) ** 2
+  // Una apertura mayor de una octava no se puede resolver en solveChord.
+  return 0.13 * span + 3 * Math.max(0, span - 12) ** 2
     + 12 * Math.max(0, pitches.size - FINGERS.length)
     + movement * (0.08 + 0.5 * Math.max(0, 1 - rest / PHRASE_REST_SEC));
+}
+
+// Al perder la octava grave, el bajo puede quedar solo. Evita abrir la
+// izquierda una quinta o más por una nota breve que cabe en la derecha.
+function bassStretchCost(left: HandPosition, right: HandPosition, attacks: NoteEvent[], time: number): number {
+  let cost = 0;
+  for (const attack of attacks) {
+    if (right.sounding.length >= FINGERS.length ||
+        right.sounding.some(note => Math.abs(note.midi - attack.midi) > 12)) continue;
+    for (const bass of left.sounding) {
+      if (bass.time + bass.duration - time >= 2 * attack.duration) {
+        cost = Math.max(cost, attack.midi - bass.midi - 6);
+      }
+    }
+  }
+  return cost;
 }
 
 function splitHands(groups: NoteGroup[], fixed: ReadonlyMap<string, Fingering | null>): HandSplit[] {
@@ -275,7 +338,8 @@ function splitHands(groups: NoteGroup[], fixed: ReadonlyMap<string, Fingering | 
         const right = updateHandPosition(previous.right, rightAttacks, group.time);
         const crossing = left.sounding.length && right.sounding.length ? Math.max(0, left.center - right.center) : 0;
         const cost = previous.cost + handCost(previous.left, left, leftAttacks, group.time)
-          + handCost(previous.right, right, rightAttacks, group.time) + 0.5 * crossing;
+          + handCost(previous.right, right, rightAttacks, group.time) + 0.5 * crossing
+          + bassStretchCost(left, right, leftAttacks, group.time);
         candidates.push({ left, right, leftAttacks, rightAttacks, cost, previous });
       }
     }

@@ -1,6 +1,7 @@
 // Se ejecuta en el navegador contra la aplicación compilada, dentro de un perfil temporal.
 export async function runPracticeChecks(frame, filename, log) {
   const win = () => frame.contentWindow;
+  win().addEventListener("error", event => log.push("FALLO en la página: " + event.message));
   const el = id => frame.contentDocument.getElementById(id);
   const check = (ok, message) => {
     if (!ok) throw new Error(message);
@@ -25,12 +26,20 @@ export async function runPracticeChecks(frame, filename, log) {
     input.dispatchEvent(new Event("change", { bubbles: true }));
   };
   const editor = () => {
-    if (!el("practiceOptions").open) el("practiceOptions").querySelector("summary").click();
+    if (el("practiceOptions").hidden) click("practiceOptionsTitle");
+    click("fingeringChoice");
     click("editFingering");
+    el("generationOptions").querySelector("summary").click();
   };
 
   check(el("welcome").getClientRects().length && !el("panelView").getClientRects().length,
     "La bienvenida muestra el piano antes de cargar una canción");
+  click("settingsBtn");
+  check(!el("midiField").hidden && el("toleranceField").hidden && !el("audioHint").hidden,
+    "Ajustes muestra la entrada MIDI y explica cómo activar el audio");
+  click("closeSettings");
+  check(el("settings").hidden && frame.contentDocument.activeElement === el("settingsBtn"),
+    "Cerrar Ajustes devuelve el foco al botón");
   const originalStyle = frame.style.cssText;
   for (const [width, height] of [[360, 740], [740, 360]]) {
     frame.style.width = width + "px";
@@ -44,20 +53,69 @@ export async function runPracticeChecks(frame, filename, log) {
   click("demo");
   check(el("welcome").hidden && el("panelView").getClientRects().length,
     "Cargar la demo muestra los controles de práctica");
+  for (const width of [320, 360, 408, 570, 571, 670, 740, 1061]) {
+    frame.style.width = width + "px";
+    frame.style.height = width === 670 || width === 740 ? "360px" : "740px";
+    for (const mode of ["listen", "practice"]) {
+      select("mode", mode);
+      const panel = el("panelView");
+      const controls = el("practiceOptionsTitle").getBoundingClientRect();
+      const lastControl = el(mode === "listen" ? "listenAudio" : "practiceSpeed").getBoundingClientRect();
+      check(panel.scrollWidth <= panel.clientWidth &&
+        (lastControl.right <= controls.left || lastControl.bottom <= controls.top),
+        "La barra cabe a " + width + " px en " + el("mode").selectedOptions[0].text);
+    }
+  }
+  frame.style.cssText = originalStyle;
   select("mode", "listen");
+  click("practiceOptionsTitle");
+  check(el("optionPicker").hidden && !el("tracks").hidden && el("practiceSection").hidden &&
+    el("fingeringPanel").hidden, "Escuchar solo muestra las pistas");
+  click("practiceOptionsTitle");
   click("play");
   await until(() => Number(el("seek").value) > 0, "Avanzar en Escuchar");
   click("play");
-  check(!el("seek").hidden && el("state").textContent !== "Esperando tu nota",
+  await until(() => el("state").textContent === "En pausa", "Pausar en Escuchar");
+  check(!el("seek").hidden && el("errorStat").hidden && el("expectedStat").hidden,
     "Escuchar avanza sin entrada MIDI y permite pausar");
+  el("seek").value = "3";
+  el("seek").dispatchEvent(new Event("input", { bubbles: true }));
+  await until(() => el("listenTime").textContent.startsWith("0:03 / "), "Actualizar el tiempo al buscar");
+  check(!el("listenTime").hidden && el("pct").hidden, "Escuchar muestra tiempo transcurrido y duración");
+  // Sin gesto de usuario, la vista también debe funcionar dentro del navegador.
+  click("enterFullscreen");
+  for (const [width, height] of [[320, 680], [360, 740], [740, 360], [844, 390], [1100, 780]]) {
+    frame.style.width = width + "px";
+    frame.style.height = height + "px";
+    const stage = el("stage").getBoundingClientRect();
+    const panel = el("panelView");
+    const exit = el("exitFullscreen").getBoundingClientRect();
+    check(stage.width === width && stage.height === height && !el("songView").getClientRects().length &&
+      panel.scrollWidth <= panel.clientWidth && exit.left >= el("listenAudio").getBoundingClientRect().right &&
+      exit.right <= width && panel.getBoundingClientRect().bottom < height - 84,
+      "Pantalla completa deja libre el teclado a " + width + " × " + height);
+  }
+  click("exitFullscreen");
+  check(el("enterFullscreen").getClientRects().length && Number(el("seek").value) === 3 &&
+    el("state").textContent === "En pausa", "Salir conserva la pausa y el tiempo de Escuchar");
+  frame.style.cssText = originalStyle;
   select("mode", "practice");
-  el("practiceOptions").open = true;
-  el("practiceSection").open = true;
+  click("practiceOptionsTitle");
+  click("sectionChoice");
   select("practiceScope", "repeat");
+  click("tracksChoice");
+  check(!el("tracks").hidden && el("practiceSection").hidden && !el("clearSection").hidden,
+    "Cambiar de panel conserva el tramo activo");
   click("clearSection");
   check(el("practiceScope").value === "song" && el("clearSection").hidden,
     "Quitar el tramo desde la canción recupera la práctica completa");
-  el("practiceOptions").open = false;
+  click("fingeringChoice");
+  click("editFingering");
+  check(!el("fingeringEditor").hidden && !el("generationOptions").open,
+    "La edición manual empieza con las sugerencias plegadas");
+  click("tracksChoice");
+  check(el("fingeringEditor").hidden, "Cambiar a Pistas cierra la edición");
+  click("practiceOptionsTitle");
   const input = { id: "virtual-piano", name: "Piano de prueba", type: "input", state: "connected" };
   Object.defineProperty(win().navigator, "requestMIDIAccess", {
     value: async () => ({ inputs: new Map([[input.id, input]]) }),
@@ -66,6 +124,8 @@ export async function runPracticeChecks(frame, filename, log) {
   await until(() => typeof input.onmidimessage === "function", "Conexión MIDI simulada");
   click("play");
   await until(() => el("expected").textContent.includes("Mi4"), "Esperar Mi4");
+  check(!el("expectedStat").hidden && !el("errorStat").hidden && !el("pct").hidden,
+    "Practicar muestra la nota pendiente, errores y porcentaje");
   const playNote = midi => {
     input.onmidimessage({ data: Uint8Array.of(0x90, midi, 80) });
     input.onmidimessage({ data: Uint8Array.of(0x80, midi, 0) });
@@ -73,9 +133,21 @@ export async function runPracticeChecks(frame, filename, log) {
   playNote(62);
   await until(() => el("errors").textContent === "1", "Registrar tecla equivocada");
   check(el("done").textContent === "0 / 15", "Una tecla equivocada registra el error y mantiene la práctica en espera");
+  click("enterFullscreen");
+  const panelStyle = () => win().getComputedStyle(el("panelView"));
+  await until(() => panelStyle().opacity === "0" && panelStyle().pointerEvents === "none",
+    "Ocultar controles mientras se espera una nota");
+  const tap = new (win().PointerEvent)("pointerdown", { clientX: 50, clientY: 50, pointerType: "touch" });
+  el("stage").dispatchEvent(tap);
+  await until(() => panelStyle().opacity === "1", "Mostrar los controles al tocar la zona de notas");
+  check(el("errors").textContent === "1" && el("expected").textContent.includes("Mi4"),
+    "Recuperar los controles no toca una tecla");
   playNote(64);
   await until(() => el("done").textContent === "1 / 15", "Avanzar al tocar Mi4");
-  log.push("OK La nota MIDI correcta avanza la canción");
+  win().dispatchEvent(new (win().KeyboardEvent)("keydown", { key: "Escape" }));
+  check(el("songView").getClientRects().length && el("done").textContent === "1 / 15" &&
+    el("errors").textContent === "1" && el("playLabel").textContent === "Pausar",
+    "MIDI avanza en pantalla completa y Esc conserva la práctica y los errores");
   click("restart");
   // La muestra entra por MediaStream y atraviesa el mismo analizador que el micrófono físico.
   const ctx = new (win().AudioContext)();
@@ -102,6 +174,8 @@ export async function runPracticeChecks(frame, filename, log) {
     source.connect(destination);
     await ctx.resume();
     select("inputMode", "mic");
+    check(el("midiField").hidden && !el("toleranceField").hidden,
+      "El micrófono muestra la tolerancia en lugar del dispositivo MIDI");
     await until(() => el("micStatus").textContent.includes("escuchando"), "Activar micrófono virtual");
     check(el("audio").disabled, "El acompañamiento se desactiva al practicar con micrófono");
     const hum = ctx.createOscillator();
@@ -148,6 +222,7 @@ export async function runPracticeChecks(frame, filename, log) {
     await until(() => el("micStatus").textContent.includes("Calibrado"), "Reconectar tras devicechange");
     check(currentTrack.getSettings().deviceId === "Piano", "Se recupera el micrófono original al reconectarlo");
     check(el("errors").textContent === "0" && el("done").textContent === "0 / 15", "Calibrar conserva el progreso");
+    await until(() => !el("play").disabled, "Habilitar Iniciar tras reconectar el micrófono");
     click("play");
     await until(() => el("expected").textContent.includes("Mi4"), "Esperar Mi4 con micrófono");
     const softE = playSoft(329.63);
@@ -165,8 +240,33 @@ export async function runPracticeChecks(frame, filename, log) {
     const sound = async name => ctx.decodeAudioData(await (await fetch("/samples/salamander/" + name + ".mp3")).arrayBuffer());
     const [c4, fs4, c5] = await Promise.all(["C4", "Fs4", "C5"].map(sound));
     const samples = new Map([[60, c4], [63, source.buffer], [66, fs4], [72, c5]]);
+    let chordTrace = [];
     const playKeys = async (midis, duration = 650) => {
       const start = ctx.currentTime + 0.03;
+      chordTrace = [];
+      let peak = 0;
+      let readings = 0;
+      let lastReading = performance.now();
+      let longestGap = 0;
+      const meter = new MutationObserver(() => {
+        const now = performance.now();
+        longestGap = Math.max(longestGap, now - lastReading);
+        lastReading = now;
+        readings++;
+        peak = Math.max(peak, el("micLevel").value);
+      });
+      meter.observe(el("micLevel"), { attributes: true, attributeFilter: ["value"] });
+      const record = () => {
+        const feedback = el("micFeedback").textContent;
+        const heard = el("micNote").textContent;
+        if (!feedback && heard === "Se oye: -") return;
+        const detail = [heard, feedback].filter(Boolean).join(" · ");
+        if (chordTrace.at(-1) !== detail) chordTrace.push(detail);
+      };
+      const observer = new MutationObserver(record);
+      for (const id of ["micNote", "micFeedback"]) {
+        observer.observe(el(id), { childList: true });
+      }
       for (const midi of midis) {
         const base = Math.round(midi / 3) * 3;
         const key = ctx.createBufferSource();
@@ -177,6 +277,20 @@ export async function runPracticeChecks(frame, filename, log) {
         key.stop(start + duration / 1000);
       }
       await new Promise(resolve => setTimeout(resolve, duration + 320));
+      observer.disconnect();
+      meter.disconnect();
+      chordTrace.push("Nivel máximo " + peak.toFixed(3) + " · " + readings + " lecturas · Mayor intervalo " +
+        Math.round(longestGap) + " ms · Tiempo de audio desde el ataque " +
+        Math.round((ctx.currentTime - start) * 1000) + " ms");
+    };
+    const checkChord = (completed, message) => {
+      const progress = el("done").textContent;
+      if (progress !== completed + " / 20") {
+        log.push("Progreso " + progress + " · " + el("state").textContent +
+          " · Pendiente " + el("expected").textContent + " · Errores " + el("errors").textContent);
+        log.push(...chordTrace.slice(-6));
+      }
+      check(progress === completed + " / 20", message);
     };
     click("micExercise");
     click("play");
@@ -185,17 +299,17 @@ export async function runPracticeChecks(frame, filename, log) {
     await playKeys([60, 65]);
     check(el("done").textContent === "0 / 20", "Do solo y Do + Fa no completan Do + Mi");
     await playKeys([60, 64], 1400);
-    check(el("done").textContent === "2 / 20", "Do + Mi sostenido avanza una sola vez");
+    checkChord(2, "Mantener Do4 y Mi4 pulsados avanza una sola vez");
     await playKeys([60, 67]);
-    check(el("done").textContent === "4 / 20", "El micrófono reconoce Do + Sol");
+    checkChord(4, "El micrófono reconoce Do + Sol");
     await until(() => el("state").textContent.includes("Esper"), "Esperar la octava");
     await playKeys([60]);
     check(el("done").textContent === "4 / 20", "Los armónicos de Do4 solo no completan la octava");
     await playKeys([60, 72]);
-    check(el("done").textContent === "6 / 20", "El micrófono reconoce Do4 + Do5");
+    checkChord(6, "El micrófono reconoce Do4 + Do5");
     await until(() => el("state").textContent.includes("Esper"), "Esperar la tríada");
     await playKeys([60, 64, 67]);
-    check(el("done").textContent === "9 / 20", "El micrófono reconoce la tríada de Do");
+    checkChord(9, "El micrófono reconoce la tríada de Do");
     await until(() => el("state").textContent.includes("Esper"), "Esperar la melodía");
     const melody = playSoft(261.63);
     for (const [frequency, completed] of [[261.63, 10], [293.66, 11], [329.63, 12]]) {
@@ -232,6 +346,12 @@ export async function runPracticeChecks(frame, filename, log) {
     click("micStop");
     click("demo");
     check(currentTrack.readyState === "ended", "Detener el micrófono libera la entrada");
+  } catch (error) {
+    // El verificador marca cualquier FALLO y aún puede comprobar el editor de la demo.
+    log.push("FALLO Micrófono: " + error.message + " · " + el("micStatus").textContent +
+      " · Visibilidad " + frame.contentDocument.visibilityState);
+    if (!el("micBar").hidden) click("micStop");
+    click("demo");
   } finally {
     if (originalList) Object.defineProperty(devices, "enumerateDevices", originalList);
     else delete devices.enumerateDevices;
@@ -240,6 +360,13 @@ export async function runPracticeChecks(frame, filename, log) {
     destination.stream.getTracks().forEach(track => track.stop());
     await ctx.close();
   }
+  // Carga las muestras de reproducción después de medir el micrófono virtual.
+  select("mode", "listen");
+  click("listenAudio");
+  check(el("audio").checked && el("listenAudio").getAttribute("aria-pressed") === "true",
+    "Activar audio desde la barra sincroniza Ajustes");
+  click("listenAudio");
+  select("mode", "practice");
   click("restart");
   editor();
   select("fingeringNote", "0:0");
