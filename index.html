@@ -11,51 +11,10 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>Práctica de piano</title>
   </head>
-  <body>
+  <body class="empty-session">
     <header class="topbar">
-      <h1>MIDICoach</h1>
-
-      <div class="group" role="group" aria-label="Canción">
-        <label class="btn" for="file" title="Abre un archivo .mid o .midi de tu computadora">Abrir MIDI</label>
-        <input id="file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden />
-        <button id="demo" class="btn ghost" type="button" title="Carga una canción corta incluida en la aplicación">
-          Canción de prueba
-        </button>
-      </div>
-
-      <div class="group" role="group" aria-label="Piano">
-        <button id="connect" class="btn" type="button" title="Pide permiso al navegador y conecta tu teclado MIDI">
-          Conectar piano
-        </button>
-        <select id="devices" aria-label="Dispositivo MIDI de entrada" title="Teclado MIDI que se usa para practicar" disabled>
-          <option>Sin dispositivos</option>
-        </select>
-        <select
-          id="inputMode"
-          aria-label="Entrada de notas"
-          title="Cómo tocas: con un teclado MIDI o con el micrófono (experimental)"
-        >
-          <option value="midi">Teclado MIDI</option>
-          <option value="mic">Micrófono (experimental)</option>
-        </select>
-      </div>
-
-      <div class="group audio-control" role="group" aria-label="Audio">
-        <label id="audioLabel" class="toggle" title="Conecta un teclado MIDI para activar el audio">
-          <input id="audio" type="checkbox" disabled />
-          <span>Audio</span>
-        </label>
-        <input
-          id="volume"
-          type="range"
-          min="0"
-          max="100"
-          value="70"
-          aria-label="Volumen"
-          title="Volumen del audio de la canción"
-          disabled
-        />
-      </div>
+      <h1><img src="/icons/icon.svg" alt="" width="28" height="28" />MIDICoach</h1>
+      <span id="offline" class="hint" role="status" hidden>Sin conexión</span>
 
       <div class="group tools">
         <div class="settings-wrap">
@@ -65,11 +24,41 @@
             type="button"
             aria-expanded="false"
             aria-controls="settings"
-            title="Tamaño del teclado y calibración"
+            title="Entrada, sonido y teclado"
           >
             <span aria-hidden="true">⚙</span>&nbsp;Ajustes
           </button>
-          <div id="settings" class="settings" role="dialog" aria-label="Ajustes del teclado" hidden>
+          <div id="settings" class="settings" role="dialog" aria-label="Ajustes" hidden>
+            <h2>Entrada y sonido</h2>
+            <div class="group" role="group" aria-label="Piano">
+              <select id="devices" aria-label="Dispositivo MIDI de entrada" title="Teclado MIDI que se usa para practicar" disabled>
+                <option>Sin dispositivos</option>
+              </select>
+              <select
+                id="inputMode"
+                aria-label="Entrada de notas"
+                title="Cómo tocas: con un teclado MIDI o con el micrófono (experimental)"
+              >
+                <option value="midi">Teclado MIDI</option>
+                <option value="mic">Micrófono (experimental)</option>
+              </select>
+            </div>
+            <div class="group audio-control" role="group" aria-label="Audio">
+              <label id="audioLabel" class="toggle" title="Conecta un teclado MIDI para activar el audio">
+                <input id="audio" type="checkbox" disabled />
+                <span>Audio</span>
+              </label>
+              <input
+                id="volume"
+                type="range"
+                min="0"
+                max="100"
+                value="70"
+                aria-label="Volumen"
+                title="Volumen del audio de la canción"
+                disabled
+              />
+            </div>
             <h2>Teclado</h2>
             <label class="field">
               <span>Tamaño del teclado</span>
@@ -100,6 +89,7 @@
               <span>Última tecla detectada</span>
               <span id="lastKey" class="pill" title="Última tecla detectada">Tecla: —</span>
             </div>
+            <button id="installApp" class="btn ghost" type="button" hidden>Instalar MIDICoach</button>
           </div>
         </div>
         <a id="helpLink" class="btn help-btn" href="#ayuda" title="Guía de uso" aria-label="Ayuda">
@@ -135,14 +125,30 @@
     </section>
 
     <section class="song" aria-label="Canción" id="songView">
+      <div id="songHeading" class="song-heading">
       <p id="songInfo" class="song-info">
         Abre un archivo .mid o prueba la canción de ejemplo para empezar.
       </p>
+      <button id="clearSection" class="btn ghost" type="button" hidden>Tramo A–B · Quitar</button>
+      </div>
       <p id="adapt" class="adapt" hidden></p>
     </section>
 
     <main class="stage" id="stageView">
       <canvas id="stage" aria-label="Notas de la canción y teclado de piano"></canvas>
+      <section id="welcome" class="welcome" aria-labelledby="welcomeTitle">
+        <h2 id="welcomeTitle">¿Qué tocamos hoy?</h2>
+      <div class="group song-actions" id="songActions" role="group" aria-label="Piano y canción">
+        <button id="connect" class="btn ghost" type="button" title="Pide permiso al navegador y conecta tu teclado MIDI">
+          Conectar piano
+        </button>
+        <button class="btn ghost" id="openMidi" type="button" title="Abre un archivo .mid o .midi de tu computadora">Abrir mi MIDI</button>
+        <input id="file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden />
+        <button id="demo" class="btn primary" type="button" title="Carga una canción corta incluida en la aplicación">
+          Probar una canción
+        </button>
+      </div>
+      </section>
       <div id="countInDisplay" class="count-in" role="status" aria-label="Cuenta de entrada" hidden></div>
     </main>
 
@@ -305,7 +311,7 @@
         <section class="help-start" aria-labelledby="quickStartTitle">
           <h3 id="quickStartTitle">Tu primera práctica</h3>
           <ol>
-            <li>Pulsa <strong>Canción de prueba</strong>.</li>
+            <li>Pulsa <strong>Probar una canción</strong>.</li>
             <li>En modo <strong>Practicar</strong>, pulsa <strong>Iniciar</strong>.</li>
             <li>Cuando la canción se detenga, toca la tecla resaltada en el piano o en la pantalla.</li>
           </ol>
@@ -316,12 +322,12 @@
           <ol>
             <li>
               <strong>Conecta tu piano.</strong> Enciende tu teclado MIDI, conéctalo por USB y pulsa
-              <em>Conectar piano</em>. El navegador pedirá permiso: acéptalo. El teclado aparecerá en la lista de
-              dispositivos.
+              <em>Conectar piano</em> junto a <em>Abrir mi MIDI</em>. Acepta el permiso del navegador.
+              El teclado aparecerá en la lista de dispositivos de <em>Ajustes</em>.
             </li>
             <li>
-              <strong>Abre una canción.</strong> Pulsa <em>Abrir MIDI</em> y elige un archivo
-              <code>.mid</code> o <code>.midi</code>. Si solo quieres probar, usa <em>Canción de prueba</em>.
+              <strong>Abre una canción.</strong> Pulsa <em>Abrir mi MIDI</em> y elige un archivo
+              <code>.mid</code> o <code>.midi</code>. Si solo quieres probar, usa <em>Probar una canción</em>.
             </li>
             <li>
               <strong>Elige qué practicar.</strong> Abre <em>Opciones de práctica</em> bajo el teclado y marca las pistas que quieres tocar (por ejemplo, una por cada mano).
@@ -471,9 +477,9 @@
         <details id="ayuda-controles" class="help-topic">
           <summary>Consultar los controles</summary>
           <dl class="help-list">
-            <dt>Abrir MIDI</dt>
+            <dt>Abrir mi MIDI</dt>
             <dd>Carga un archivo MIDI de tu computadora. Úsalo cada vez que quieras practicar otra canción.</dd>
-            <dt>Canción de prueba</dt>
+            <dt>Probar una canción</dt>
             <dd>Carga una canción corta incluida en la aplicación, para probar sin buscar un archivo.</dd>
             <dt>Entrada de notas</dt>
             <dd>Elige cómo tocas: <em>Teclado MIDI</em> o <em>Micrófono (experimental)</em>. Solo una entrada avanza la práctica a la vez.</dd>

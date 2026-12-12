@@ -29,7 +29,35 @@ export async function runPracticeChecks(frame, filename, log) {
     click("editFingering");
   };
 
+  check(el("welcome").getClientRects().length && !el("panelView").getClientRects().length,
+    "La bienvenida muestra el piano antes de cargar una canción");
+  const originalStyle = frame.style.cssText;
+  for (const [width, height] of [[360, 740], [740, 360]]) {
+    frame.style.width = width + "px";
+    frame.style.height = height + "px";
+    const stage = el("stage").getBoundingClientRect();
+    const actions = el("songActions").getBoundingClientRect();
+    check(actions.bottom <= stage.bottom - 84 && actions.left >= 0 && actions.right <= width,
+      "La bienvenida deja libre el teclado a " + width + " × " + height);
+  }
+  frame.style.cssText = originalStyle;
   click("demo");
+  check(el("welcome").hidden && el("panelView").getClientRects().length,
+    "Cargar la demo muestra los controles de práctica");
+  select("mode", "listen");
+  click("play");
+  await until(() => Number(el("seek").value) > 0, "Avanzar en Escuchar");
+  click("play");
+  check(!el("seek").hidden && el("state").textContent !== "Esperando tu nota",
+    "Escuchar avanza sin entrada MIDI y permite pausar");
+  select("mode", "practice");
+  el("practiceOptions").open = true;
+  el("practiceSection").open = true;
+  select("practiceScope", "repeat");
+  click("clearSection");
+  check(el("practiceScope").value === "song" && el("clearSection").hidden,
+    "Quitar el tramo desde la canción recupera la práctica completa");
+  el("practiceOptions").open = false;
   const input = { id: "virtual-piano", name: "Piano de prueba", type: "input", state: "connected" };
   Object.defineProperty(win().navigator, "requestMIDIAccess", {
     value: async () => ({ inputs: new Map([[input.id, input]]) }),

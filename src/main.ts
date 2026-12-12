@@ -4,6 +4,7 @@ import { MicInput } from "./audio/micInput";
 import { MIC_LOW, MIC_HIGH } from "./audio/pitch";
 import type { MicState } from "./audio/micInput";
 import { SongAudio } from "./audio/songAudio";
+import { GmSynth } from "./audio/synth";
 import { fingeringGroups, suggestBothHands, suggestFingering } from "./automaticFingering";
 import { demoSong, microphoneExercise } from "./demo";
 import { previewRepetitions } from "./fingeringRepetitions";
@@ -196,6 +197,12 @@ function formatDuration(sec: number): string {
 }
 
 function loadSong(next: ParsedSong, songKey: string): void {
+  stopFreePiano();
+  if (!song) {
+    $("songHeading").append($("songActions"));
+    $("welcome").hidden = true;
+    document.body.classList.remove("empty-session");
+  }
   indexFingeringNotes(next.tracks);
   fingeringKey = fingeringStorageKey(songKey);
   const demo = songKey === DEMO_FINGERING_KEY;
@@ -451,6 +458,7 @@ function rebuildEngine(): void {
   showAdaptation(report);
 
   const section = mode === "practice" ? practiceSection.select(notes) : null;
+  $("clearSection").hidden = !section;
   const sessionNotes = section?.notes ?? notes;
   const inSection = (note: { time: number }) => !section || (note.time >= section.from && note.time <= section.to);
   const sessionOmitted = section ? omitted.filter(inSection) : omitted;
@@ -573,6 +581,12 @@ els.file.addEventListener("change", () => {
   const file = els.file.files?.[0];
   els.file.value = "";
   if (file) void openFile(file);
+});
+$("openMidi").addEventListener("click", () => els.file.click());
+$("clearSection").addEventListener("click", () => {
+  practiceSection.reset();
+  rebuildEngine();
+  els.play.focus();
 });
 els.demo.addEventListener("click", () => {
   songRequest++;
@@ -990,6 +1004,7 @@ function setInputMode(next: InputMode): void {
   }
   if (next === inputMode) return;
   inputMode = next;
+  stopFreePiano();
   micLost = null;
   deviceQuery++;
   updateMicRange();
@@ -1093,6 +1108,24 @@ els.connect.addEventListener("click", () => void midiInput.connect());
 els.devices.addEventListener("change", () => midiInput.select(els.devices.value || null));
 
 // Teclado en pantalla: sirve para probar sin piano y en pantallas táctiles.
+let freePiano: { ctx: AudioContext; synth: GmSynth } | null = null;
+function stopFreePiano(): void {
+  if (!freePiano) return;
+  void freePiano.ctx.close().catch(() => {});
+  freePiano = null;
+}
+
+function soundFreeKey(midi: number): void {
+  if (song || calibration || inputMode === "mic" || !SongAudio.supported()) return;
+  if (!freePiano) {
+    const ctx = new AudioContext({ latencyHint: "interactive" });
+    freePiano = { ctx, synth: new GmSynth(ctx) };
+  }
+  const { ctx, synth } = freePiano;
+  if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+  synth.playNote(ctx.currentTime, { midi, time: 0, duration: 0.45, velocity: 0.75, program: 0, percussion: false });
+}
+
 const activePointers = new Map<number, number>();
 els.canvas.addEventListener("pointerdown", (e) => {
   if (editingNote && !calibration) {
@@ -1107,6 +1140,7 @@ els.canvas.addEventListener("pointerdown", (e) => {
   if (midi === null) return;
   els.canvas.setPointerCapture(e.pointerId);
   activePointers.set(e.pointerId, midi);
+  soundFreeKey(midi);
   noteOn(midi);
 });
 const releasePointer = (e: PointerEvent) => {
@@ -1219,6 +1253,7 @@ syncView();
 
 // Al ocultar la pestaña se pausa para no perder el compás.
 document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopFreePiano();
   if (document.hidden && engine) {
     const s = engine.getSnapshot().state;
     if (s === "running" || s === "waiting") engine.pause();
@@ -1346,6 +1381,35 @@ if (!MidiInput.supported()) {
 }
 
 // ---------- PWA: uso sin conexión ----------
+const offline = $("offline");
+function showNetworkStatus(): void {
+  offline.hidden = navigator.onLine;
+}
+window.addEventListener("online", showNetworkStatus);
+window.addEventListener("offline", showNetworkStatus);
+showNetworkStatus();
+
+const installApp = $("installApp");
+let installPrompt: (Event & { prompt(): Promise<unknown> }) | null = null;
+window.addEventListener("beforeinstallprompt", event => {
+  event.preventDefault();
+  installPrompt = event as NonNullable<typeof installPrompt>;
+  installApp.hidden = false;
+});
+installApp.addEventListener("click", async () => {
+  const prompt = installPrompt;
+  installPrompt = null;
+  installApp.hidden = true;
+  try {
+    await prompt?.prompt();
+  } catch {
+    say("Puedes instalar MIDICoach desde el menú del navegador.", "info");
+  }
+});
+window.addEventListener("appinstalled", () => {
+  installPrompt = null;
+  installApp.hidden = true;
+});
 // Solo en la versión compilada: en desarrollo no existe sw.js y una caché estorbaría al editar.
 if (import.meta.env.PROD) {
   window.addEventListener("load", () => {
