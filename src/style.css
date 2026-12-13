@@ -259,71 +259,114 @@ a.btn {
 }
 
 .mic-bar {
-  margin: 8px 16px 0;
-  padding: 8px 12px;
-  border-left: 3px solid var(--accent);
-  border-radius: 4px;
-  background: rgba(74, 163, 255, 0.1);
+  container-type: inline-size;
+  flex: none;
+  margin: 6px 16px 0;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  font-size: 13px;
 }
 
-.mic-row {
+.mic-summary, .mic-actions, .mic-state, #micSettings label {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
-.mic-status.listening {
-  color: var(--ok);
-  border-color: var(--ok);
+/* Las lecturas y los avisos comparten una altura fija para no mover el piano. */
+.mic-readout {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: 116px 210px minmax(0, 1fr);
+  align-items: center;
+  height: 44px;
+  gap: 0 8px;
+}
+
+.mic-state { color: var(--muted); font-weight: 600; }
+.mic-bar[data-state="listening"] .mic-state { color: var(--ok); }
+.mic-bar[data-state="disconnected"] .mic-state { color: var(--bad); }
+.mic-bar[data-state="calibrating"] .mic-state { color: var(--accent); }
+
+#micNote, #micFeedback {
+  overflow: auto;
+  scrollbar-width: thin;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  max-height: 40px;
+}
+
+#micNote { white-space: nowrap; scrollbar-width: none; }
+#micFeedback { color: var(--warn); }
+
+.mic-bar .btn, .mic-bar .toggle {
+  padding: 0 10px;
+  min-height: 40px;
+  white-space: nowrap;
+}
+
+.mic-actions .toggle { gap: 6px; background: transparent; }
+.mic-actions input { margin: 0; accent-color: var(--accent); }
+#micOptions[aria-expanded="true"], #micRetry { color: var(--accent); border-color: var(--accent); }
+#micStop::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: var(--bad);
 }
 
 #micSettings {
-  margin-top: 8px;
-  padding-top: 8px;
+  margin-top: 4px;
+  padding: 8px 0 2px;
   border-top: 1px solid var(--line);
 }
 
-#micDevice {
-  max-width: min(320px, 68vw);
-}
-
-#micLevel {
-  width: 96px;
-  accent-color: var(--ok);
-}
-
-.mic-row .pill {
-  overflow-wrap: anywhere;
-}
-
-.mic-bar #micNoise, .mic-bar #micRange, .mic-bar #micStuck {
-  color: var(--warn);
-}
-
-.mic-status.error {
-  color: var(--bad);
-  border-color: var(--bad);
-}
-
-.mic-bar .hint {
+#micSettings label { min-width: 0; }
+#micStatus {
   margin: 6px 0 0;
   color: var(--muted);
-  font-size: 13px;
-}
-
-.mic-feedback {
-  height: 3em;
+  height: 2.8em;
   overflow-y: auto;
-  scrollbar-gutter: stable;
-  font-size: 13px;
 }
 
-#micNote {
-  width: min(190px, 100%);
-  overflow-x: auto;
-  scrollbar-width: none;
-  white-space: nowrap;
+#micDevice { min-width: 0; width: 210px; }
+#micLevel { width: 96px; accent-color: var(--ok); }
+
+@container (max-width: 1040px) {
+  .mic-readout {
+    grid-template-columns: 110px minmax(0, 1fr);
+    grid-template-rows: 22px 22px;
+  }
+  #micFeedback {
+    grid-column: 1 / -1;
+    white-space: nowrap;
+    scrollbar-width: none;
+  }
+  #micStop span { display: none; }
+}
+
+@container (max-width: 665px) {
+  .mic-summary { display: block; }
+  .mic-actions { justify-content: space-between; gap: 4px; }
+  .mic-bar .btn, .mic-bar .toggle, #micDevice { min-height: 44px; }
+  #micSettings label { width: 100%; justify-content: space-between; }
+  #micDevice, #micLevel { width: 72%; max-width: none; }
+  #micSettings .btn { flex: auto; }
+}
+
+@container (max-width: 360px) {
+  .mic-actions .btn, .mic-actions .toggle { padding-inline: 5px; font-size: 12px; }
+  .mic-readout { grid-template-columns: 100px minmax(0, 1fr); font-size: 12px; }
+}
+
+@container (max-width: 280px) {
+  .mic-actions .btn, .mic-actions .toggle { padding-inline: 3px; gap: 3px; }
+  #micStop::before { display: none; }
 }
 
 .help {
@@ -1102,18 +1145,25 @@ body.immersive {
 }
 
 .immersive .mic-bar {
-  padding-block: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
+  order: -2;
+  position: relative;
+  z-index: 2;
+  padding: 2px 8px;
+  border-radius: 0;
 }
-.immersive .mic-row > :not(#micNote, #micStop),
-.immersive #micSettings { display: none; }
-.immersive .mic-feedback { flex: 1 1 160px; }
-.immersive #micNote { width: auto; }
+.immersive #micSettings {
+  position: absolute;
+  inset: 100% 0 auto;
+  margin: 0;
+  padding: 10px;
+  max-height: calc(100dvh - 120px);
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0 0 12px 12px;
+}
 
-.immersive.controls-hidden :is(.panel, .mic-bar):not(:has(:focus-visible, :active)) {
+.immersive.controls-hidden .panel:not(:has(:focus-visible, :active)) {
   opacity: 0;
   pointer-events: none;
 }
@@ -1130,5 +1180,5 @@ body.immersive {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .immersive :is(.panel, .mic-bar) { transition: opacity 160ms ease; }
+  .immersive .panel { transition: opacity 160ms ease; }
 }

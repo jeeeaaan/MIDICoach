@@ -284,6 +284,7 @@ export async function runPracticeChecks(frame, filename, log) {
     available.map(deviceId => ({ kind: "audioinput", deviceId, label: deviceId })) });
   Object.defineProperty(devices, "getUserMedia", { configurable: true, value: async ({ audio }) => {
     const deviceId = audio.deviceId?.exact ?? "Piano";
+    if (!available.includes(deviceId)) throw new DOMException("Dispositivo ausente", "NotFoundError");
     const stream = destination.stream.clone();
     currentTrack = stream.getAudioTracks()[0];
     currentTrack.getSettings = () => ({ deviceId });
@@ -301,6 +302,22 @@ export async function runPracticeChecks(frame, filename, log) {
       "El micrófono muestra la tolerancia en lugar del dispositivo MIDI");
     await until(() => el("micStatus").textContent.includes("escuchando"), "Activar micrófono virtual");
     check(el("audio").disabled, "El acompañamiento se desactiva al practicar con micrófono");
+    check(el("micState").textContent === "Escuchando" && el("micSettings").hidden &&
+      !el("micLevel").getClientRects().length && el("micSequential").getClientRects().length,
+      "El micrófono empieza compacto con Nota por nota a mano");
+    const measureMic = (width, height) => {
+      frame.style.width = width + "px";
+      frame.style.height = height + "px";
+      const bar = el("micBar");
+      const stop = el("micStop").getBoundingClientRect();
+      const stage = el("stage").getBoundingClientRect();
+      if (!stop.width || stop.right > width || bar.scrollWidth > bar.clientWidth) {
+        throw new Error("Barra de micrófono fuera de pantalla a " + width + " × " + height);
+      }
+      // Al pasar a escritorio desaparece el desplazamiento vertical de la vista móvil.
+      // Compara la posición en el documento, independientemente de ese desplazamiento.
+      return [stage.top + win().scrollY, stage.height, bar.offsetHeight].join("/");
+    };
     const hum = ctx.createOscillator();
     const humGain = ctx.createGain();
     hum.frequency.value = 60;
@@ -309,7 +326,11 @@ export async function runPracticeChecks(frame, filename, log) {
     humGain.connect(destination);
     hum.start();
     click("micOptions");
+    check(["micDevice", "micLevel", "micCalibrate", "micExercise"].every(id => el(id).getClientRects().length),
+      "Configurar reúne la entrada, el nivel, la calibración y el ejercicio");
     click("micCalibrate");
+    check(el("micOptions").disabled && !el("micCalibrate").disabled,
+      "Durante la medición permanecen visibles las instrucciones y la opción de cancelar");
     await until(() => el("micStatus").textContent.includes("Toca una nota suave"), "Medir ruido ambiente");
     await until(() => el("micStatus").textContent.includes("no se distinguió"), "Rechazar una medición sin nota");
     click("micCalibrate");
@@ -336,10 +357,23 @@ export async function runPracticeChecks(frame, filename, log) {
     check(!el("micStatus").textContent.includes("Calibrado"), "Las calibraciones se aíslan por dispositivo");
     select("micDevice", "Piano");
     await until(() => el("micStatus").textContent.includes("Calibrado"), "Recuperar la calibración guardada");
+    click("micOptions");
+    const sizes = [[320, 680], [360, 740], [740, 360], [1100, 780]];
+    const beforeLoss = sizes.map(size => measureMic(...size));
     available = ["Escritorio"];
     currentTrack.dispatchEvent(new Event("ended"));
     await until(() => !el("micRetry").hidden, "Detectar desconexión");
     await until(() => el("micDevice").options.length === 2, "Actualizar las entradas disponibles");
+    check(el("micSettings").hidden && el("micFeedback").textContent.includes("Conecta"),
+      "Reconectar aparece sin abrir el panel de configuración");
+    sizes.forEach((size, i) => {
+      const afterLoss = measureMic(...size);
+      if (afterLoss !== beforeLoss[i]) log.push("Geometría: " + beforeLoss[i] + " → " + afterLoss);
+      check(afterLoss === beforeLoss[i], "El aviso de desconexión no mueve el piano a " + size.join(" × "));
+    });
+    frame.style.cssText = originalStyle;
+    click("micRetry");
+    await until(() => !el("micRetry").hidden, "Conservar Reconectar si el dispositivo sigue ausente");
     available.push("Piano");
     devices.dispatchEvent(new Event("devicechange"));
     await until(() => el("micStatus").textContent.includes("Calibrado"), "Reconectar tras devicechange");
@@ -353,6 +387,30 @@ export async function runPracticeChecks(frame, filename, log) {
     softE.stop();
     check(el("errors").textContent === "0", "La sensibilidad calibrada reconoce una nota suave");
     hum.stop();
+    click("enterFullscreen");
+    const full = measureMic(740, 360);
+    click("micOptions");
+    check(el("micSettings").getBoundingClientRect().bottom <= 360 && measureMic(740, 360) === full,
+      "En pantalla completa la configuración se superpone sin mover el piano");
+    click("micOptions");
+    available = ["Escritorio"];
+    currentTrack.dispatchEvent(new Event("ended"));
+    await until(() => el("state").textContent === "En pausa", "Pausar al perder la entrada");
+    check(el("done").textContent === "1 / 15" && el("play").disabled &&
+      measureMic(740, 360) === full && el("exitFullscreen").getClientRects().length,
+      "Una desconexión conserva el progreso y la pantalla completa sin mover el piano");
+    available.push("Piano");
+    click("micRetry");
+    await until(() => !el("play").disabled, "Habilitar Reanudar al reconectar");
+    click("play");
+    await until(() => el("expected").textContent.includes("Mi4") &&
+      el("state").textContent.includes("Esper"), "Esperar el segundo Mi4");
+    const secondE = playSoft(329.63);
+    await until(() => el("done").textContent === "2 / 15", "Avanzar tras reconectar");
+    secondE.stop();
+    check(el("errors").textContent === "0", "Reconectar permite reanudar en la siguiente nota");
+    click("exitFullscreen");
+    frame.style.cssText = originalStyle;
     click("restart");
     click("play");
     await until(() => el("expected").textContent.includes("Mi4"), "Esperar Mi4 para la muestra de piano");
@@ -386,7 +444,7 @@ export async function runPracticeChecks(frame, filename, log) {
       const record = () => {
         const feedback = el("micFeedback").textContent;
         const heard = el("micNote").textContent;
-        if (!feedback && heard === "Se oye: -") return;
+        if (!feedback && heard === "Se oye: —") return;
         const detail = [heard, feedback].filter(Boolean).join(" · ");
         if (chordTrace.at(-1) !== detail) chordTrace.push(detail);
       };
@@ -423,10 +481,12 @@ export async function runPracticeChecks(frame, filename, log) {
       }
       check(progress === completed + " / 20", message);
     };
+    click("micOptions");
     click("micExercise");
     click("play");
     await until(() => el("expected").textContent.includes("Do4"), "Empezar el ejercicio de acordes");
-    await playKeys([60]);
+    const partial = await playKeys([60]);
+    check(partial.some(line => line.includes("Falta Mi4")), "El aviso identifica la nota pendiente del acorde");
     checkChord(0, "Do4 solo no completa Do + Mi");
     await playKeys([60, 65]);
     checkChord(0, "Do + Fa no completa Do + Mi");
@@ -458,14 +518,18 @@ export async function runPracticeChecks(frame, filename, log) {
     const shared = [261.63, 329.63, 392].map(playSoft);
     await until(() => el("done").textContent === "16 / 20", "Reconocer el acorde compartido");
     await until(() => el("state").textContent.includes("Esper"), "Esperar el acorde de cuatro notas");
-    await until(() => el("micFeedback").textContent.includes("Faltan La4"), "Indicar la nota que falta");
+    await until(() => el("micFeedback").textContent.includes("Falta La4"), "Indicar la nota que falta");
+    measureMic(320, 680);
+    check(["micNote", "micFeedback"].every(id => el(id).scrollWidth <= el(id).clientWidth) &&
+      el("micNote").textContent.includes("Do4 Mi4 Sol4"), "A 320 px caben las tres notas detectadas y la que falta");
+    frame.style.cssText = originalStyle;
     shared.push(playSoft(440));
     await until(() => el("done").textContent === "20 / 20", "Añadir La4 sin soltar las tres teclas anteriores");
     shared.forEach(tone => tone.stop());
     check(el("errors").textContent === "0", "Cuatro notas simultáneas completan el ejercicio");
     check(!triadTrace.some(line => /^Se oye: Do[23](?:$| ·)/.test(line)),
       "Al soltar la tríada no se muestra un Do grave inexistente");
-    check(!fifthTrace.some(line => line.includes("Faltan Do5")),
+    check(!fifthTrace.some(line => /Faltan? Do5/.test(line)),
       "Mientras suena Do + Sol no se reclama la octava siguiente por adelantado");
     await new Promise(resolve => setTimeout(resolve, 250));
     click("restart");
@@ -477,15 +541,19 @@ export async function runPracticeChecks(frame, filename, log) {
       "El modo nota por nota conserva el Mi y pide el Do");
     await playKeys([60]);
     check(el("done").textContent === "2 / 20", "La segunda tecla completa el acorde fuera de la ventana normal");
+    click("micOptions");
     click("micReset");
     check(el("micStatus").textContent.includes("predeterminada"), "Restablecer la sensibilidad");
     click("micStop");
     click("demo");
-    check(currentTrack.readyState === "ended", "Detener el micrófono libera la entrada");
+    check(currentTrack.readyState === "ended" && el("micBar").hidden && el("inputMode").value === "midi",
+      "Detener el micrófono libera la entrada y oculta la barra al volver a MIDI");
   } catch (error) {
     // El verificador marca cualquier FALLO y aún puede comprobar el editor de la demo.
     log.push("FALLO Micrófono: " + error.message + " · " + el("micStatus").textContent +
       " · Visibilidad " + frame.contentDocument.visibilityState);
+    frame.style.cssText = originalStyle;
+    if (el("exitFullscreen").getClientRects().length) click("exitFullscreen");
     if (!el("micBar").hidden) click("micStop");
     click("demo");
   } finally {

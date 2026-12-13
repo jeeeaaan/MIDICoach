@@ -100,11 +100,13 @@ El resumen agrupa los fallos en intervalos de cuatro segundos y muestra hasta ci
 
 ## 4. Compactar los controles del micrófono
 
-- [ ] Dejar visibles el estado, las notas detectadas y **Detener micrófono**. Agrupar dispositivo, nivel y calibración en Configurar.
-- [ ] Mostrar un aviso prioritario a la vez. Distinguir una desconexión, señal incierta y notas que faltan. Mantener accesible la opción de tocar nota por nota.
-- [ ] Comprobar que los avisos no desplazan el piano en vertical, horizontal ni pantalla completa.
+- [x] Dejar visibles el estado, las notas detectadas y **Detener micrófono**. Agrupar dispositivo, nivel y calibración en Configurar.
+- [x] Mostrar un aviso prioritario a la vez. Distinguir una desconexión, señal incierta y notas que faltan. Mantener accesible la opción de tocar nota por nota.
+- [x] Comprobar que los avisos no desplazan el piano en vertical, horizontal ni pantalla completa.
 
 **Cierre** — Ante un acorde incompleto se entiende qué falta. Ante una desconexión se puede reconectar y reanudar sin perder la posición. Con entrada MIDI, los controles del micrófono permanecen ocultos.
+
+**Verificación del 12 de diciembre de 2026** — En Edge, con audio simulado, el aviso de desconexión conservó la posición y la altura del piano a 320 × 680, 360 × 740, 740 × 360 y 1100 × 780. En pantalla completa se interrumpió la entrada tras el primer Mi4 de la demo y se reanudó en el segundo sin sumar errores. A 320 píxeles de ancho se pudieron leer Do4, Mi4 y Sol4 junto al aviso «Falta La4». Al detener el micrófono se liberó la entrada y se ocultó la barra.
 
 ## 5. Simplificar la ayuda
 
