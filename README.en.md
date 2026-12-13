@@ -1,5 +1,7 @@
 # MIDICoach 🎹
 
+[Practice now](https://midicoach.jeandev.workers.dev/) · [Español](README.md)
+
 A Progressive Web App (PWA) for practicing piano with MIDI files. The song pauses until you play the correct note or chord on your MIDI keyboard, allowing you to learn at your own pace.
 
 ## Features
@@ -51,18 +53,18 @@ Make sure you have [Node.js](https://nodejs.org/) installed.
 
 ## How to Use
 
-1. Open Mi Piano in a compatible browser.
-2. Connect your MIDI keyboard and grant access when prompted.
-3. Load a MIDI file.
-4. Select the song or track you want to practice, if track selection is available.
+1. Open MIDICoach in a compatible browser.
+2. Use the on-screen keyboard or connect your MIDI keyboard and grant access when prompted.
+3. Load a MIDI file or try the demo song.
+4. Select the tracks you want to practice.
 5. Start practicing and play the indicated notes or chords.
 6. The song continues when you play the expected notes correctly.
 
 ## Requirements and Compatibility
 
-- A browser compatible with the MIDI features used by the application.
-- A physical MIDI keyboard for note detection during practice.
-- Compatible MIDI files.
+- You can use the on-screen keyboard without any additional hardware.
+- A physical MIDI keyboard requires a browser with Web MIDI support.
+- Experimental microphone input may have trouble recognizing some chords.
 
 Web MIDI support depends on the browser and operating system. A compatible desktop browser is recommended.
 
@@ -72,4 +74,4 @@ This project is under development. Features such as adapting songs to the keyboa
 
 ## Goal
 
-The goal of Mi Piano is to provide a simple way to practice piano using MIDI songs, progressing note by note and allowing each player to learn at their own pace.
+The goal of MIDICoach is to make it easy to practice piano with MIDI songs at your own pace.

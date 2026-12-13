@@ -1,4 +1,4 @@
-/* Service worker de Mi Piano. Plantilla: el plugin de Vite (pwa/swPlugin.ts) rellena la
+/* Service worker de MIDICoach. Plantilla: el plugin de Vite (pwa/swPlugin.ts) rellena la
  * versión y la lista de precaché (las dos constantes de abajo) al compilar. No se sirve tal cual.
  *
  * Todas las rutas son relativas al alcance (scope) del service worker, así que funciona

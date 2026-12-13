@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Mi Piano – práctica con archivos MIDI",
-  "short_name": "Mi Piano",
+  "name": "MIDICoach – práctica con archivos MIDI",
+  "short_name": "MIDICoach",
   "description": "Practica piano con archivos MIDI: la canción espera a que toques la nota o el acorde correcto.",
   "lang": "es",
   "dir": "ltr",

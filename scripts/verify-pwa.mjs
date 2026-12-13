@@ -124,7 +124,7 @@ try {
 
   await navigate(ORIGIN + "/");
   const offline = await evaluate("({title: document.title, play: !!document.getElementById('play'), stage: !!document.getElementById('stage'), css: getComputedStyle(document.body).backgroundColor})");
-  check("Sin conexi\u00f3n: la p\u00e1gina carga desde la cach\u00e9", offline.title === "Pr\u00e1ctica de piano" && offline.play && offline.stage, JSON.stringify(offline));
+  check("Sin conexi\u00f3n: la p\u00e1gina carga desde la cach\u00e9", offline.title === "MIDICoach · Pr\u00e1ctica de piano" && offline.play && offline.stage, JSON.stringify(offline));
   check("Sin conexi\u00f3n: el CSS se aplic\u00f3", offline.css !== "rgba(0, 0, 0, 0)" && offline.css !== "rgb(255, 255, 255)", offline.css);
 
   await evaluate("document.getElementById('demo').click()");

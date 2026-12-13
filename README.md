@@ -1,75 +1,54 @@
 # MIDICoach 🎹
 
-A Progressive Web App (PWA) for practicing piano with MIDI files. The song pauses until you play the correct note or chord on your MIDI keyboard, allowing you to learn at your own pace.
+[Practicar ahora](https://midicoach.jeandev.workers.dev/) · [English](README.en.md)
 
-## Features
+MIDICoach es una aplicación gratuita para practicar piano con archivos MIDI. Las notas bajan hacia el teclado y la canción espera a que toques la nota o el acorde correcto.
 
-- **MIDI file loading:** Practice with your own `.mid` or `.midi` files.
-- **Interactive practice:** The song waits until you play the correct notes or chords before continuing.
-- **Physical MIDI keyboard support:** Connect a compatible keyboard to detect the notes you play.
-- **Playback controls:** Start, pause, resume, or restart a practice session.
-- **Progress tracking:** Monitor your progress throughout the song.
-- **Installable application:** Designed as a PWA that can be installed on compatible devices.
+## Empieza a tocar
 
-## Technologies
+1. Abre MIDICoach y elige **Probar una canción** o **Abrir mi MIDI** para cargar un archivo `.mid` o `.midi`.
+2. Usa el teclado de la pantalla o pulsa **Conectar piano** y concede acceso a tu teclado MIDI. También puedes elegir el micrófono experimental en **Ajustes**.
+3. En **Opciones**, selecciona las pistas que quieras practicar.
+4. Elige **Practicar** y pulsa **Iniciar**. Si prefieres oír primero la canción completa, elige **Escuchar**.
 
-- TypeScript
-- Vite
-- HTML and CSS
-- Web MIDI API
-- Progressive Web App (PWA)
+## Practica a tu ritmo
 
-## Getting Started
+- Ajusta la velocidad, activa la cuenta de entrada o repite un tramo A–B.
+- Elige un teclado de 25, 37, 49, 61, 76 u 88 teclas o calibra tu propio rango.
+- Asigna dedos a las notas o genera sugerencias de digitación. Tus cambios se guardan por canción en el navegador.
+- Usa la pantalla completa para concentrarte en las notas. Toca la zona de notas para recuperar los controles.
+- Al terminar, revisa el resumen y localiza los pasajes con más fallos.
 
-Make sure you have [Node.js](https://nodejs.org/) installed.
+## Compatibilidad y uso sin conexión
 
-1. Clone the repository or download the project.
-2. Open a terminal in the project directory.
-3. Install the dependencies:
+Puedes practicar con el teclado en pantalla sin conectar un piano. Para usar un piano MIDI necesitas un navegador compatible con Web MIDI, como Chrome o Edge en escritorio. El reconocimiento por micrófono es experimental y puede confundir algunos acordes.
 
-   ```bash
-   npm install
-   ```
+Puedes instalar MIDICoach en dispositivos compatibles. Tras la primera visita, la aplicación funciona sin conexión. Las muestras de piano se descargan al usarlas. Si una muestra no está disponible, se usa un sonido básico.
 
-4. Start the development server:
+## Desarrollo local
 
-   ```bash
-   npm run dev
-   ```
+El proyecto usa TypeScript, Vite, HTML, CSS, Canvas, Web MIDI, Web Audio y un service worker. Necesitas [Node.js](https://nodejs.org/) y npm.
 
-5. Open the URL displayed in your terminal in a compatible browser.
+Descarga o clona el repositorio y ejecuta estos comandos en la carpeta del proyecto.
 
-## Available Scripts
+```bash
+npm install
+npm run dev
+```
 
-| Command | Description |
-|---|---|
-| `npm run dev` | Starts the development server. |
-| `npm run build` | Checks TypeScript and builds the production version. |
-| `npm run test` | Runs the automated tests. |
-| `npm run typecheck` | Checks TypeScript types. |
-| `npm run preview` | Previews the production build locally. |
+Abre la dirección que aparece en la terminal.
 
-## How to Use
+| Comando | Función |
+| --- | --- |
+| `npm test` | Ejecuta las pruebas unitarias. |
+| `npm run typecheck` | Comprueba los tipos de TypeScript. |
+| `npm run build` | Comprueba los tipos y genera la versión de producción. |
+| `npm run preview` | Sirve la versión compilada en local. |
+| `npm run verify:practice` | Compila y prueba la práctica con entradas simuladas. |
+| `npm run verify:pwa` | Verifica la instalación, la caché y el uso sin conexión después de compilar. |
 
-1. Open Mi Piano in a compatible browser.
-2. Connect your MIDI keyboard and grant access when prompted.
-3. Load a MIDI file.
-4. Select the song or track you want to practice, if track selection is available.
-5. Start practicing and play the indicated notes or chords.
-6. The song continues when you play the expected notes correctly.
+Las verificaciones en navegador requieren Node.js 22 o posterior y Edge o Chrome.
 
-## Requirements and Compatibility
+## Créditos
 
-- A browser compatible with the MIDI features used by the application.
-- A physical MIDI keyboard for note detection during practice.
-- Compatible MIDI files.
-
-Web MIDI support depends on the browser and operating system. A compatible desktop browser is recommended.
-
-## Project Status
-
-This project is under development. Features such as adapting songs to the keyboard's playable range and improving audio playback may still be undergoing testing.
-
-## Goal
-
-The goal of Mi Piano is to provide a simple way to practice piano using MIDI songs, progressing note by note and allowing each player to learn at their own pace.
+Las muestras de Salamander Grand Piano V3 proceden de Tone.js y se distribuyen bajo licencia CC BY 3.0. Consulta los créditos en la ayuda de la aplicación.

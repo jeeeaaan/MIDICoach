@@ -9,7 +9,7 @@
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-    <title>Práctica de piano</title>
+    <title>MIDICoach · Práctica de piano</title>
   </head>
   <body class="empty-session">
     <header class="topbar">
@@ -183,7 +183,9 @@
 
       <div class="controls" role="group" aria-label="Controles de reproducción">
         <button id="restart" class="btn ghost" type="button" title="Reiniciar" aria-label="Reiniciar" disabled>
-          <span aria-hidden="true">↺</span>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 4v6h6M3.5 10a8.5 8.5 0 1 1 1 6"/>
+          </svg>
         </button>
         <button id="play" class="btn primary" type="button" title="Inicia, pausa o reanuda (barra espaciadora)" disabled>
           <span id="playLabel">Iniciar</span>
@@ -332,7 +334,7 @@
         </section>
 
         <details id="ayuda-inicio" class="help-topic">
-          <summary>Conectar mi piano y abrir una canción</summary>
+          <summary>Conectar el piano y abrir una canción</summary>
           <ol>
             <li>
               <strong>Conecta tu piano.</strong> Enciende tu teclado MIDI, conéctalo por USB y pulsa
@@ -524,7 +526,7 @@
             <dd>Controla la práctica o la reproducción. También funciona la barra espaciadora.</dd>
             <dt>Pantalla completa</dt>
             <dd>Usa el botón junto al nombre de la canción para ampliar el piano. Toca la zona de notas o mueve el ratón para ver los controles. Pulsa Salir o Esc para volver sin perder tu posición.</dd>
-            <dt>↺ Reiniciar</dt>
+            <dt>Reiniciar</dt>
             <dd>Vuelve al inicio de la canción o del tramo seleccionado. En Practicar reinicia el progreso, los errores y el resumen de la sesión.</dd>
             <dt>Tramo A–B y velocidad</dt>
             <dd>Consulta <a href="#ayuda-tramos">Práctica por tramos</a> para configurar el pasaje, el ritmo y la cuenta de entrada.</dd>
@@ -540,7 +542,7 @@
         <details id="ayuda-problemas" class="help-topic">
           <summary>Resolver un problema</summary>
           <dl class="help-list">
-            <dt>No se detecta mi piano</dt>
+            <dt>No se detecta el piano</dt>
             <dd>Usa Chrome o Edge en una computadora. Comprueba que el piano esté encendido y conectado por USB, acepta el permiso del navegador, pulsa <em>Conectar piano</em> otra vez y cierra otros programas que usen el piano.</dd>
             <dt>El micrófono no reconoce mis notas</dt>
             <dd>Comprueba el permiso del navegador, acerca el micrófono al piano y pulsa «Calibrar sensibilidad». Si el piano está desafinado, prueba la tolerancia «Amplia» en Ajustes. Si un acorde se atasca, activa «Acordes nota por nota» y toca por separado las teclas pendientes.</dd>
@@ -573,14 +575,14 @@
         <details id="ayuda-instalar" class="help-topic">
           <summary>Instalar MIDICoach y usarlo sin conexión</summary>
           <p>
-            Mi Piano se puede instalar en el ordenador como una aplicación más, con su propio icono y ventana.
+            MIDICoach se puede instalar en el ordenador como una aplicación más, con su propio icono y ventana.
             Funciona en Chrome y Edge, y la página debe abrirse por HTTPS (o desde <code>localhost</code>).
           </p>
           <ol>
-            <li>Abre Mi Piano en Chrome o Edge, con conexión a internet.</li>
+            <li>Abre MIDICoach en Chrome o Edge, con conexión a internet.</li>
             <li>
               Pulsa el icono de instalar que aparece a la derecha de la barra de direcciones, o abre el menú del
-              navegador y elige <em>Instalar Mi Piano</em> (en Edge: <em>Aplicaciones</em> →
+              navegador y elige <em>Instalar MIDICoach</em> (en Edge: <em>Aplicaciones</em> →
               <em>Instalar este sitio como aplicación</em>).
             </li>
             <li>Confirma. Se abrirá en su propia ventana y podrás lanzarla desde el menú de inicio o el escritorio.</li>

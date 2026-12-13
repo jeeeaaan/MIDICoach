@@ -1504,8 +1504,8 @@ if (import.meta.env.PROD) {
     void registerServiceWorker({
       swUrl: `${import.meta.env.BASE_URL}sw.js`,
       onOfflineReady: () =>
-        say("Mi Piano ya puede abrirse sin conexión. El sonido de piano solo estará disponible si ya lo cargaste.", "ok"),
-      onUpdateReady: () => say("Hay una versión nueva de Mi Piano. Se usará al recargar la página.", "info"),
+        say("MIDICoach ya puede abrirse sin conexión. El sonido de piano solo estará disponible si ya lo cargaste.", "ok"),
+      onUpdateReady: () => say("Hay una versión nueva de MIDICoach. Se usará al recargar la página.", "info"),
     });
   });
 }
