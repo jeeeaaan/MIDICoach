@@ -45,6 +45,17 @@ export class PracticeSection {
     this.end.replaceChildren();
   }
 
+  prepareRepeat(session: readonly NoteGroup[], range: { from: number; to: number }): void {
+    // Al practicar un tramo, los selectores ya contienen la canción completa.
+    if (this.mode.value === "song") {
+      this.groups = session;
+      this.updateBounds(session);
+    }
+    this.mode.value = "repeat";
+    this.start.value = String(range.from);
+    this.end.value = String(range.to);
+  }
+
   select(notes: readonly NoteEvent[]): PracticeSectionSelection | null {
     this.mode.disabled = notes.length === 0;
     this.bounds.hidden = this.mode.value === "song" || notes.length === 0;

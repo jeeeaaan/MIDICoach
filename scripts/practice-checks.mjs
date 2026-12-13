@@ -149,6 +149,46 @@ export async function runPracticeChecks(frame, filename, log) {
     el("errors").textContent === "1" && el("playLabel").textContent === "Pausar",
     "MIDI avanza en pantalla completa y Esc conserva la práctica y los errores");
   click("restart");
+  // Pasaje de la demo que comienza en la tercera nota. El repaso debe conservar el límite A.
+  click("practiceOptionsTitle");
+  click("sectionChoice");
+  select("practiceScope", "section");
+  select("practiceStart", el("practiceStart").options[2].value);
+  select("practiceEnd", el("practiceEnd").options[4].value);
+  click("practiceOptionsTitle");
+  click("enterFullscreen");
+  click("play");
+  await until(() => el("expected").textContent === "Fa4", "Esperar el inicio del tramo");
+  playNote(61);
+  playNote(65);
+  for (const done of [1, 2]) {
+    await until(() => el("done").textContent === done + " / 3" && el("state").textContent.includes("Esper"),
+      "Esperar Sol4 en el tramo");
+    playNote(67);
+  }
+  await until(() => el("playLabel").textContent === "Terminó", "Terminar el tramo en pantalla completa");
+  check(!el("practiceReport").hidden && !el("practiceReportDetails").open &&
+    el("practiceReportTitle").textContent.includes("3 notas") && el("practiceReportPrompt").textContent.includes("0:01,2"),
+    "El resumen destaca el pasaje y deja el detalle plegado");
+  for (const [width, height] of [[320, 680], [740, 360]]) {
+    frame.style.width = width + "px";
+    frame.style.height = height + "px";
+    const panel = el("panelView");
+    const action = el("reviewPassage").getBoundingClientRect();
+    check(panel.scrollWidth <= panel.clientWidth && action.width > 0 && action.right <= width &&
+      action.bottom <= height - 84, "El repaso cabe en pantalla completa a " + width + " × " + height);
+  }
+  frame.style.cssText = originalStyle;
+  click("reviewPassage");
+  await until(() => el("state").textContent === "Listo", "Preparar un tramo sin iniciarlo");
+  check(!el("practiceSection").hidden && !el("practiceOptions").hidden && el("practiceScope").value === "repeat" &&
+    el("practiceStart").selectedIndex === 2 && el("practiceEnd").selectedIndex === 3 &&
+    el("done").textContent === "0 / 2", "Un toque prepara A–B dentro del tramo original sin iniciar la reproducción");
+  select("practiceEnd", el("practiceEnd").options[4].value);
+  await until(() => el("done").textContent === "0 / 3", "Ampliar el tramo sugerido");
+  click("clearSection");
+  click("practiceOptionsTitle");
+  await until(() => el("done").textContent === "0 / 15", "Volver a la canción completa tras el repaso");
   // Archivo local reproducible para el teclado Do2–Do7.
   select("keys", "61");
   select("practiceSpeed", "0.75");
@@ -180,12 +220,55 @@ export async function runPracticeChecks(frame, filename, log) {
     await until(() => el("expected").textContent.includes("Si2") && el("state").textContent.includes("Esper"),
       "Esperar el acorde B en vuelta " + lap);
     [43, 47, 50].forEach(playNote);
-    const totals = el("practiceReportTotals").textContent;
-    check(!el("practiceReport").hidden && totals.includes("Vueltas completas: " + lap) &&
-      totals.includes("Notas completadas: " + lap * 6) && totals.includes("Teclas equivocadas: 1"),
-      "El resumen acumula notas y conserva un solo error en vuelta " + lap);
+    check(el("practiceReport").hidden && el("laps").textContent === String(lap),
+      "La vuelta " + lap + " se cuenta sin abrir el resumen");
   }
-  click("restart");
+  click("play");
+  check(!el("practiceReport").hidden && el("practiceReportTitle").textContent.includes("18 notas") &&
+    el("practiceReportTotals").textContent.includes("Teclas equivocadas: 1"),
+    "Pausar muestra el total de las tres vueltas y conserva el único error");
+  click("play");
+  check(el("practiceReport").hidden, "Reanudar oculta el resumen");
+  await until(() => el("expected").textContent.includes("Do2") && el("state").textContent.includes("Esper"),
+    "Volver a A tras reanudar");
+  [36, 40, 43].forEach(playNote);
+  click("play");
+  check(el("practiceReportTitle").textContent.includes("21 notas"), "La pausa incluye el acorde de la vuelta parcial");
+  click("reviewPassage");
+  check(el("keys").value === "61" && el("practiceSpeed").value === "0.75" && tracks[0].checked &&
+    !tracks[1].checked && el("practiceStart").selectedIndex === 0 && el("practiceEnd").selectedIndex === 1,
+    "El repaso conserva rango, velocidad, pistas y acordes completos");
+  select("practiceScope", "song");
+  click("practiceOptionsTitle");
+  click("play");
+  await until(() => el("expected").textContent.includes("Do2"), "Esperar Do2 en la canción completa");
+  [36, 40, 43].forEach(playNote);
+  await until(() => el("expected").textContent.includes("Si2") && el("state").textContent.includes("Esper"),
+    "Esperar el último acorde de la canción");
+  [43, 47, 50].forEach(playNote);
+  await until(() => el("playLabel").textContent === "Terminó", "Terminar sin fallos");
+  check(el("reviewPassage").hidden && el("practiceReportDetails").hidden &&
+    el("practiceReportPrompt").textContent.includes("Sin errores"), "Sin errores se ofrece otra vuelta sin inventar un pasaje");
+  click("playAgain");
+  await until(() => el("expected").textContent.includes("Do2") && el("practiceReport").hidden,
+    "Volver a tocar empieza desde el primer acorde");
+  [36, 40, 43].forEach(playNote);
+  await until(() => el("expected").textContent.includes("Si2") && el("state").textContent.includes("Esper"),
+    "Esperar el acorde final para probar la ventana de tiempo");
+  playNote(43);
+  await until(() => !el("expected").textContent.includes("Sol2"), "Registrar la primera tecla del acorde");
+  await until(() => el("expected").textContent.includes("Sol2"), "Expirar la ventana del acorde incompleto");
+  [43, 47, 50].forEach(playNote);
+  await until(() => el("playLabel").textContent === "Terminó", "Terminar tras repetir el acorde");
+  check(el("practiceReportTotals").textContent.includes("Acordes fuera de tiempo: 1") &&
+    el("errors").textContent === "0" && !el("reviewPassage").hidden,
+    "El resumen distingue un acorde fuera de tiempo de una tecla equivocada");
+  click("reviewPassage");
+  await until(() => el("done").textContent === "0 / 6", "Preparar el repaso de la canción desde el resumen");
+  check(el("practiceScope").value === "repeat" && el("practiceEnd").selectedIndex === 1 &&
+    el("practiceStart").selectedIndex === 0, "El repaso del último acorde incluye el anterior completo");
+  click("clearSection");
+  click("practiceOptionsTitle");
   select("practiceSpeed", "1");
   select("keys", "88");
   click("demo");

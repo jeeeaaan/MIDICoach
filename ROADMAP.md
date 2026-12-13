@@ -83,20 +83,20 @@ El usuario indica que el micrófono funciona bien con su piano. Falta una compar
 
 ## 3. Volver al pasaje difícil desde el resumen
 
-El resumen ya agrupa los fallos en intervalos de cuatro segundos y muestra hasta cinco pasajes. La primera mejora será convertir uno de esos resultados en una acción útil.
+El resumen agrupa los fallos en intervalos de cuatro segundos y muestra hasta cinco pasajes. Ofrece repasar el que acumula más fallos. En caso de empate, propone el primero de la sesión.
 
 > **Terminaste la canción**  
 > Completaste 48 notas. El pasaje con más dificultades fue de 0:12 a 0:16.  
 > **Practicar este tramo** · Volver a tocar
 
-- [ ] Mostrar primero las notas completadas y el pasaje más difícil. Dejar el desglose de teclas equivocadas y acordes fuera de tiempo en el detalle.
-- [ ] Al pulsar **Practicar este tramo**, preparar la repetición A–B con acordes completos y, cuando sea posible, un grupo de notas antes y después. Respetar el tramo original, las pistas, el rango, la velocidad y la digitación. Esperar a que la persona pulse Iniciar.
-- [ ] Permitir ajustar A y B o volver a la canción completa. Si no hubo fallos, ofrecer otra vuelta sin inventar un pasaje difícil.
-- [ ] En repetición, evitar que el resumen interrumpa cada vuelta. En pantalla completa, permitir consultarlo al terminar sin tapar el teclado durante la interpretación.
+- [x] Mostrar primero las notas completadas y el pasaje más difícil. Dejar el desglose de teclas equivocadas y acordes fuera de tiempo en el detalle.
+- [x] Al pulsar **Practicar este tramo**, preparar la repetición A–B con acordes completos y, cuando sea posible, un grupo de notas antes y después. Respetar el tramo original, las pistas, el rango, la velocidad y la digitación. Esperar a que la persona pulse Iniciar.
+- [x] Permitir ajustar A y B o volver a la canción completa. Si no hubo fallos, ofrecer otra vuelta sin inventar un pasaje difícil.
+- [x] En repetición, evitar que el resumen interrumpa cada vuelta. En pantalla completa, permitir consultarlo al terminar sin tapar el teclado durante la interpretación.
 
 **Cierre** — Desde el resumen se puede preparar un tramo con un toque. Probar un único error, errores al principio y al final, un acorde, una vuelta sin errores y varias repeticiones. No atribuir al pianista fallos de detección que el motor no ha registrado.
 
-Reutilizar `PracticeReport.hardestPassages()` y `PracticeSection`. El intervalo del informe sirve para localizar los fallos. Los límites A–B deben coincidir con grupos reales de notas.
+**Verificación del 12 de diciembre de 2026** — En la demo, un error al inicio de un tramo de tres notas propuso las dos primeras sin salirse de la selección. En Edge, con un teclado simulado de 61 teclas al 75 %, el resumen contabilizó 18 notas en tres vueltas y 21 al pausar después del siguiente acorde. También se comprobó el acceso desde pantalla completa a 320 × 680 y 740 × 360. Al preparar el repaso, la aplicación sale de pantalla completa para mostrar los selectores A y B.
 
 ## 4. Compactar los controles del micrófono
 

@@ -11,6 +11,7 @@ A Progressive Web App (PWA) for practicing piano with MIDI files. The song pause
 - **Physical MIDI keyboard support:** Connect a compatible keyboard to detect the notes you play.
 - **Playback controls:** Start, pause, resume, or restart a practice session.
 - **Progress tracking:** Monitor your progress throughout the song.
+- **Practice summary:** Choose **Practicar este tramo** to loop the passage with the most mistakes. Adjust the start and end before playing. Pause a loop to review your totals.
 - **Installable application:** Designed as a PWA that can be installed on compatible devices.
 
 ## Technologies

@@ -1,4 +1,4 @@
-import type { EngineEvent } from "./motor";
+import type { EngineEvent, NoteGroup } from "./motor";
 
 const PASSAGE_SECONDS = 4;
 
@@ -12,10 +12,12 @@ interface Passage {
 export class PracticeReport {
   private readonly passages = new Map<number, Passage>();
   laps = 0;
+  completed = 0;
   wrong = 0;
   timeouts = 0;
 
   record(event: EngineEvent): void {
+    if (event.type === "groupCompleted") this.completed += event.group.notes.length;
     if (event.type !== "wrongNote" && event.type !== "chordWindowExpired") return;
     const time = event.group.time;
     const index = Math.floor(time / PASSAGE_SECONDS);
@@ -34,8 +36,22 @@ export class PracticeReport {
       .slice(0, 5);
   }
 
+  /** El contexto se limita a los grupos de la sesión, incluso en un tramo A–B. */
+  reviewRange(groups: readonly NoteGroup[]): { from: number; to: number } | null {
+    const hardest = this.hardestPassages()[0];
+    if (!hardest) return null;
+    const first = groups.findIndex(group => group.time === hardest.from);
+    const last = groups.findIndex(group => group.time === hardest.to);
+    if (first < 0 || last < first) return null;
+    return {
+      from: groups[Math.max(0, first - 1)].time,
+      to: groups[Math.min(groups.length - 1, last + 1)].time,
+    };
+  }
+
   reset(): void {
     this.laps = 0;
+    this.completed = 0;
     this.wrong = 0;
     this.timeouts = 0;
     this.passages.clear();

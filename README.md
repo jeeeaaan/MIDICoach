@@ -17,7 +17,7 @@ MIDICoach es una aplicación gratuita para practicar piano con archivos MIDI. La
 - Elige un teclado de 25, 37, 49, 61, 76 u 88 teclas o calibra tu propio rango.
 - Asigna dedos a las notas o genera sugerencias de digitación. Tus cambios se guardan por canción en el navegador.
 - Usa la pantalla completa para concentrarte en las notas. Toca la zona de notas para recuperar los controles.
-- Al terminar, revisa el resumen y localiza los pasajes con más fallos.
+- Al terminar, pulsa **Practicar este tramo** para repetir el pasaje con más fallos. Puedes ajustar los límites antes de empezar. En repetición, pausa para ver el resumen acumulado.
 
 ## Compatibilidad y uso sin conexión
 

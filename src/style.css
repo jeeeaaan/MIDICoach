@@ -689,8 +689,17 @@ input[type="range"] {
 
 .practice-report {
   grid-column: 1 / -1;
-  padding-top: 8px;
+  min-width: 0;
+  padding: 10px 2px 0;
   border-top: 1px solid var(--line);
+}
+
+.report-overview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .practice-report h2 {
@@ -698,10 +707,33 @@ input[type="range"] {
   font-size: 15px;
 }
 
+.report-actions .btn {
+  min-height: 44px;
+  font-size: 14px;
+  padding-inline: 12px;
+  border-radius: 12px;
+}
+
+.practice-report summary {
+  cursor: pointer;
+  width: fit-content;
+  color: var(--accent);
+  font-size: 14px;
+  padding: 9px 0;
+}
+
 .practice-report p,
 .practice-report ol {
   margin: 4px 0 0;
-  font-size: 13px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+#practiceReportPrompt { color: #f5e6c9; }
+
+@media (max-width: 480px) {
+  .report-actions { width: 100%; }
+  .report-actions .btn { flex: 1 1 auto; padding-inline: 8px; }
 }
 
 .controls {
@@ -1024,7 +1056,7 @@ body.immersive {
   align-items: center;
 }
 
-.immersive :is(.topbar, .message, .song, #practiceOptionsTitle, .practice-report, #mode) {
+.immersive :is(.topbar, .message, .song, #practiceOptionsTitle, #mode) {
   display: none;
 }
 
@@ -1054,6 +1086,11 @@ body.immersive {
   order: -1;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 4px 12px;
+}
+
+.immersive .panel:has(.practice-report:not([hidden])) {
+  max-height: calc(100% - 90px);
+  overflow-y: auto;
 }
 
 .immersive .controls { grid-area: 2 / 1; }

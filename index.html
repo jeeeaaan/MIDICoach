@@ -205,6 +205,7 @@
       <dl class="stats">
         <div><dt class="sr-only">Estado</dt><dd id="state">Listo</dd></div>
         <div title="Notas completadas / total de notas"><dt>Notas</dt><dd id="done">0 / 0</dd></div>
+        <div id="lapStat" hidden><dt>Vueltas</dt><dd id="laps">0</dd></div>
         <div id="errorStat" title="Teclas equivocadas desde el inicio"><dt>Errores</dt><dd id="errors">0</dd></div>
         <div id="expectedStat" class="expected" title="Nota o acorde que debes tocar ahora" hidden><dt>Toca</dt><dd id="expected">—</dd></div>
       </dl>
@@ -218,9 +219,21 @@
         Salir
       </button>
       <section id="practiceReport" class="practice-report" aria-labelledby="practiceReportTitle" hidden>
-        <h2 id="practiceReportTitle">Resumen de práctica</h2>
-        <p id="practiceReportTotals"></p>
-        <ol id="practiceReportPassages" aria-label="Pasajes con más fallos" hidden></ol>
+        <div class="report-overview">
+          <div role="status" aria-atomic="true">
+            <h2 id="practiceReportTitle">Resumen de práctica</h2>
+            <p id="practiceReportPrompt"></p>
+          </div>
+          <div class="group report-actions">
+            <button id="reviewPassage" class="btn primary" type="button">Practicar este tramo</button>
+            <button id="playAgain" class="btn ghost" type="button">Volver a tocar</button>
+          </div>
+        </div>
+        <details id="practiceReportDetails">
+          <summary>Ver detalle</summary>
+          <p id="practiceReportTotals"></p>
+          <ol id="practiceReportPassages" aria-label="Pasajes con más fallos"></ol>
+        </details>
       </section>
       <section id="practiceOptions" class="practice-options" aria-labelledby="practiceOptionsTitle" hidden>
         <div id="optionPicker" class="option-picker" role="group" aria-label="Opciones de práctica">
@@ -421,7 +434,8 @@
             </li>
             <li>La práctica se pausa sola si cambias de pestaña, abres la ayuda o inicias la calibración.</li>
           </ul>
-          <p>El <strong>Resumen de práctica</strong> aparece al terminar la canción, el tramo o una vuelta. Muestra las notas completadas, las teclas equivocadas y los acordes que superaron el tiempo para pulsar todas sus teclas. Si hubo fallos, indica los segundos de los pasajes con más fallos. En repetición, el progreso en la barra empieza de nuevo en A y el resumen acumula los resultados de la sesión.</p>
+          <p>Al terminar la canción o el tramo, el resumen muestra las notas completadas. Si hubo fallos, pulsa <em>Ver detalle</em> para consultar las teclas equivocadas y los acordes fuera de tiempo. En repetición, la barra vuelve a empezar en A. Pulsa <em>Pausar</em> para ver el resumen acumulado, incluida la vuelta en curso.</p>
+          <p><em>Practicar este tramo</em> prepara la repetición del pasaje con más fallos. Incluye una nota o acorde antes y después cuando caben en tu selección. Puedes ajustar A y B antes de pulsar <em>Iniciar</em>. Para volver a la canción completa, pulsa <em>Tramo A–B · Quitar</em>.</p>
         </details>
 
         <details id="ayuda-rango" class="help-topic">

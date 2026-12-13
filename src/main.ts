@@ -97,6 +97,9 @@ const els = {
   practiceCountIn: $<HTMLInputElement>("practiceCountIn"),
   countInDisplay: $("countInDisplay"),
   practiceReport: $("practiceReport"),
+  reportDetails: $<HTMLDetailsElement>("practiceReportDetails"),
+  reviewPassage: $<HTMLButtonElement>("reviewPassage"),
+  playAgain: $<HTMLButtonElement>("playAgain"),
   practiceReportTotals: $("practiceReportTotals"),
   practiceReportPassages: $("practiceReportPassages"),
   generationOptions: $<HTMLDetailsElement>("generationOptions"),
@@ -480,6 +483,7 @@ function rebuildEngine(): void {
 
   const section = mode === "practice" ? practiceSection.select(notes) : null;
   $("clearSection").hidden = !section;
+  $("lapStat").hidden = !section?.repeat;
   const sessionNotes = section?.notes ?? notes;
   const inSection = (note: { time: number }) => !section || (note.time >= section.from && note.time <= section.to);
   const sessionOmitted = section ? omitted.filter(inSection) : omitted;
@@ -504,7 +508,11 @@ function rebuildEngine(): void {
       practiceReport.record(ev);
       if (ev.type === "groupCompleted" && ev.group.index === practice.groups.length - 1) {
         practiceReport.laps++;
-        showPracticeReport(Boolean(section?.repeat), practice.totalNotes);
+        $("laps").textContent = String(practiceReport.laps);
+      }
+      if (ev.type === "stateChange" && section?.repeat) {
+        if (ev.state === "paused") showPracticeReport(practice, "repeat");
+        else els.practiceReport.hidden = true;
       }
       if (ev.type === "noteMatched") {
         // La tecla acertada suena con el instrumento de su pista (máx. 3 s).
@@ -519,14 +527,7 @@ function rebuildEngine(): void {
         audio.seek(practice.getSnapshot().time);
         wrongUntil.clear();
       } else if (ev.type === "finished") {
-        const s = practice.getSnapshot();
-        const completed = section ? "¡Tramo completado" : "¡Canción completada";
-        say(
-          s.errors === 0
-            ? `${completed} sin errores!`
-            : `${completed}! Errores: ${s.errors}.`,
-          "ok",
-        );
+        showPracticeReport(practice, section ? "section" : "song");
       }
     });
   }
@@ -1233,12 +1234,17 @@ els.practiceSpeed.addEventListener("change", () => {
   if (engine instanceof PracticeEngine) engine.setRate(practiceRate);
 });
 els.practiceCountIn.addEventListener("change", rebuildEngine);
-els.restart.addEventListener("click", () => {
+function restartSession(): void {
   closeFingeringEditor();
   resetPracticeFeedback();
   engine?.reset();
   audio.seek(engine?.getSnapshot().time ?? 0);
   pressed.clear();
+  wrongUntil.clear();
+}
+
+els.restart.addEventListener("click", () => {
+  restartSession();
   say(mode === "listen" ? "Reproducción reiniciada desde el inicio." : "Práctica reiniciada desde la primera nota.", "info");
 });
 
@@ -1345,27 +1351,69 @@ document.addEventListener("visibilitychange", () => {
 
 function resetPracticeFeedback(): void {
   practiceReport.reset();
+  $("laps").textContent = "0";
   els.practiceReport.hidden = true;
+  els.reportDetails.open = false;
   lastCountInBeat = 0;
   els.countInDisplay.hidden = true;
 }
 
-function showPracticeReport(repeat: boolean, notesPerLap: number): void {
-  const { laps, wrong, timeouts } = practiceReport;
-  const rounds = repeat ? `Vueltas completas: ${laps} · ` : "";
-  els.practiceReportTotals.textContent =
-    `${rounds}Notas completadas: ${laps * notesPerLap} · Teclas equivocadas: ${wrong} · Acordes fuera de tiempo: ${timeouts}`;
-  const passages = practiceReport.hardestPassages().map(({ from, to, wrong, timeouts }) => {
+function passageTime(seconds: number): string {
+  const ticks = Math.round(seconds * 100);
+  const fraction = String(ticks % 100).padStart(2, "0").replace(/0+$/, "");
+  return formatDuration(Math.floor(ticks / 100)) + (fraction ? "," + fraction : "");
+}
+
+function passageLabel({ from, to }: { from: number; to: number }): string {
+  return from === to ? passageTime(from) : `${passageTime(from)} – ${passageTime(to)}`;
+}
+
+function showPracticeReport(practice: PracticeEngine, scope: "song" | "section" | "repeat"): void {
+  const { laps, completed, wrong, timeouts } = practiceReport;
+  if (!completed && !wrong && !timeouts) return;
+  const range = practiceReport.reviewRange(practice.groups);
+  const title = scope === "repeat" ? `${laps} ${laps === 1 ? "vuelta completa" : "vueltas completas"}`
+    : scope === "song" ? "Terminaste la canción" : "Terminaste el tramo";
+  $("practiceReportTitle").textContent = `${title} · ${completed} ${completed === 1 ? "nota completada" : "notas completadas"}`;
+  $("practiceReportPrompt").textContent = range ? `Tramo para repasar · ${passageLabel(range)}` : "Sin errores registrados";
+  els.reviewPassage.hidden = !range;
+  els.playAgain.hidden = scope === "repeat";
+  els.playAgain.classList.toggle("primary", !range);
+  els.playAgain.classList.toggle("ghost", Boolean(range));
+  els.reportDetails.hidden = !wrong && !timeouts;
+  els.practiceReportTotals.textContent = `Teclas equivocadas: ${wrong} · Acordes fuera de tiempo: ${timeouts}`;
+  const passages = practiceReport.hardestPassages().map(passage => {
     const item = document.createElement("li");
-    const time = from === to ? `${from.toFixed(2)} s` : `${from.toFixed(2)}–${to.toFixed(2)} s`;
-    const failures = wrong + timeouts;
-    item.textContent = `${time} · ${failures} ${failures === 1 ? "fallo" : "fallos"}`;
+    const failures = passage.wrong + passage.timeouts;
+    item.textContent = `${passageLabel(passage)} · ${failures} ${failures === 1 ? "fallo" : "fallos"}`;
     return item;
   });
   els.practiceReportPassages.replaceChildren(...passages);
-  els.practiceReportPassages.hidden = passages.length === 0;
   els.practiceReport.hidden = false;
+  if (scope !== "repeat") els.practiceReport.scrollIntoView({ block: "nearest" });
 }
+
+els.reviewPassage.addEventListener("click", () => {
+  if (!(engine instanceof PracticeEngine)) return;
+  const range = practiceReport.reviewRange(engine.groups);
+  if (!range) return;
+  fullscreen.leave();
+  practiceSection.prepareRepeat(engine.groups, range);
+  pressed.clear();
+  wrongUntil.clear();
+  rebuildEngine();
+  selectOptionsPanel("practiceSection");
+  setOptionsOpen(true);
+  els.play.focus();
+});
+
+els.playAgain.addEventListener("click", () => {
+  audio.unlock();
+  restartSession();
+  togglePlay();
+  updatePanel(engine?.getSnapshot() ?? null);
+  els.play.focus();
+});
 
 function updateCountIn(snap: EngineSnapshot | null): void {
   const beat = snap?.countInBeats ?? 0;
@@ -1436,6 +1484,7 @@ function updatePanel(snap: EngineSnapshot | null): void {
   }
   els.micStuck.hidden = !chord || chord.length < 2 || performance.now() - waitingSince < 5000;
   enterFullscreen.disabled = Boolean(calibration) || mic.calibrating || (inputMode === "mic" && !mic.active);
+  if (!els.practiceReport.hidden) els.playAgain.disabled = enterFullscreen.disabled || Boolean(editingNote);
   els.play.disabled = !engine || state === "finished" || Boolean(editingNote) || mic.calibrating ||
     (inputMode === "mic" && !mic.active);
 }
