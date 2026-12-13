@@ -1012,7 +1012,8 @@ const mic = new MicInput({
   },
   onUncertain: () => micFeedback("Señal incierta. Toca una tecla con claridad."),
   onFeedback: (heard, missing, extra) => {
-    if (!missing.length && extra === null) {
+    // La resonancia del acorde anterior no es un fallo del siguiente antes de poder tocarlo.
+    if ((!missing.length && extra === null) || !(engine instanceof PracticeEngine) || !engine.acceptingGroup()) {
       micFeedback("");
       return;
     }

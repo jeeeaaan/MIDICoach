@@ -47,15 +47,39 @@ Para repetir esta ronda, ejecutar `npm run verify:practice` y después `npm run 
 
 En pruebas con audio simulado, Do4 + Mi4 llegó a mostrarse como Do2 y la práctica quedó en 0/20. En otra ejecución, Do4 + Do5 quedó pendiente en 4/20. En ambos casos el contador marcó cero errores. También se observó que Edge ocultaba la página durante la calibración. Las pruebas pasaron dos veces al aislar la ventana. La causa de los fallos de acordes sigue abierta.
 
-- [ ] Repetir el ejercicio integrado en diez ejecuciones independientes como punto de partida. Guardar aciertos e incidencias por acorde, incluidos los intentos fallidos.
-- [ ] Comparar Do4 + Mi4, Do4 + Sol4, Do4 + Do5 y Do4 + Mi4 + Sol4. Incluir Do4 solo, Do4 + Fa4 y un acorde mantenido para comprobar que no avanza de más.
-- [ ] Separar las incidencias de calibración o página oculta de los fallos con la página visible. Revisar el nivel, el intervalo entre lecturas, las notas detectadas y el avance del motor.
+- [x] Repetir el ejercicio integrado en diez ejecuciones independientes como punto de partida. Guardar aciertos e incidencias por acorde, incluidos los intentos fallidos.
+- [x] Comparar Do4 + Mi4, Do4 + Sol4, Do4 + Do5 y Do4 + Mi4 + Sol4. Incluir Do4 solo, Do4 + Fa4 y un acorde mantenido para comprobar que no avanza de más.
+- [x] Separar las incidencias de calibración o página oculta de los fallos con la página visible. Revisar el nivel, el intervalo entre lecturas, las notas detectadas y el avance del motor.
 - [ ] Repetir los mismos casos con el sonido de un piano físico de 61 teclas y el micrófono, sin entrada MIDI simultánea. Comparar ataques suaves y normales. Registrar solo resultados, sin guardar audio personal.
-- [ ] Si se reproduce un fallo, añadir una prueba que lo demuestre antes de ajustar el detector. Comparar los resultados con las mismas muestras y condiciones.
+- [x] Si se reproduce un fallo, añadir una prueba que lo demuestre antes de ajustar el detector. Comparar los resultados con las mismas muestras y condiciones.
 
 **Cierre** — En la serie de verificación, cada acorde válido avanza una vez, los controles incorrectos no avanzan y sostener el acorde no duplica el progreso. Documentar aparte los resultados físicos y las limitaciones pendientes. Mientras se investiga, conservar **Acordes nota por nota** como alternativa.
 
 Punto de partida técnico en `scripts/practice-checks.mjs`, `src/audio/micInput.ts`, `src/audio/chordDetector.ts` y `playMicNotes` de `src/main.ts`.
+
+### Diagnóstico del 12 de diciembre de 2026
+
+En Edge, con un perfil temporal por ejecución y muestras Salamander enviadas al micrófono virtual, el ejercicio llegó a 20/20 sin errores las diez veces con la versión `bc9b58d`. La calibración funcionó y la página permaneció visible durante las muestras. En los cuatro acordes, el medidor alcanzó valores entre 0,730 y 0,890 sobre 1. El mayor intervalo observado entre actualizaciones del medidor fue de 30 ms.
+
+El registro reveló dos avisos incorrectos incluso cuando el ejercicio avanzaba. Al pasar de una tríada a una nota individual, el detector interpretaba la periodicidad conjunta de las teclas como un Do2. Además, al mantener Do4 + Sol4, la aplicación ya pedía Do5 antes de que se pudiera tocar el acorde siguiente. El primer caso se reprodujo también con tonos sintéticos. El bloqueo histórico de la canción no se reprodujo en esta serie y su causa sigue abierta.
+
+La corrección comprueba si el bajo estimado tiene un pico propio en el espectro mientras siguen sonando al menos dos teclas del acorde anterior. Los avisos del acorde siguiente aparecen cuando el motor ya acepta ese acorde.
+
+| Resultado con las mismas muestras de piano | Antes | Después |
+| --- | --- | --- |
+| Do4 solo y Do4 + Fa4 rechazados ante Do4 + Mi4 | 10/10 | 10/10 |
+| Do4 + Mi4 mantenido durante 1,4 s avanza una sola vez | 10/10 | 10/10 |
+| Do4 + Sol4 reconocido | 10/10 | 10/10 |
+| Do4 solo rechazado ante la octava | 10/10 | 10/10 |
+| Do4 + Do5 reconocido | 10/10 | 10/10 |
+| Do4 + Mi4 + Sol4 reconocido | 10/10 | 10/10 |
+| Ejercicio completo con 20 notas y cero errores | 10/10 | 10/10 |
+| Incidencia al mostrar Do2 tras la tríada | 10/10 | 0/10 |
+| Incidencia al pedir Do5 mientras aún sonaba Do4 + Sol4 | 10/10 | 0/10 |
+
+En la segunda serie tampoco hubo fallos de calibración ni muestras con la página oculta. Los picos de los cuatro acordes estuvieron entre 0,739 y 0,893, con un máximo de 30 ms entre lecturas.
+
+El usuario indica que el micrófono funciona bien con su piano. Falta una comparación controlada de ataques suaves y normales con el piano físico. Para obtener los registros de las muestras simuladas, ejecutar `npm run verify:practice` con la variable de entorno `MIDICOACH_TRACE_MIC=1`. Ante un fallo, el verificador muestra los registros automáticamente. No guarda grabaciones.
 
 ## 3. Volver al pasaje difícil desde el resumen
 

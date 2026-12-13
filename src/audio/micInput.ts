@@ -1,7 +1,7 @@
 import { NoteTracker } from "./noteTracker";
 import type { TrackerOptions } from "./noteTracker";
 import { detectPitch, freqToMidi, MIC_HIGH, MIC_LOW, rms } from "./pitch";
-import { analyzeChord, octaveBalance } from "./chordDetector";
+import { analyzeChord, isChordUndertone, octaveBalance } from "./chordDetector";
 
 export type MicState = "off" | "starting" | "listening" | "calibrating" | "error";
 
@@ -374,11 +374,21 @@ export class MicInput {
     this.noisyFrames = loud && !tail && (!pitch || pitch.clarity < options.minClarity) ? this.noisyFrames + 1 : 0;
     if (this.noisyFrames === 5) this.handlers.onUncertain?.();
     if (tail && (midi === null || this.previousChord.includes(midi) || !pitch || pitch.clarity < 0.93)) return;
+    if (midi !== null && this.previousChord.length && midi < this.previousChord[0]) {
+      analyser.getFloatFrequencyData(spectrum);
+      if (isChordUndertone(spectrum, binHz, this.previousChord, midi, options.toleranceCents, options.minRms)) {
+        this.tracker.reset();
+        return;
+      }
+    }
     if (tail) this.heldChordLevel = 0;
     const inRange = midi !== null && midi >= MIC_LOW && midi <= MIC_HIGH;
     const { emit, detected } = this.tracker.process({ rms: level, pitch: inRange ? pitch : null }, performance.now());
     this.setDetected(detected);
-    if (emit !== null) this.handlers.onNote(emit);
+    if (emit !== null) {
+      this.resetChord();
+      this.handlers.onNote(emit);
+    }
   }
 
   private rememberOctave(spectrum: Float32Array, binHz: number, midi: number): void {

@@ -25,6 +25,22 @@ export function octaveBalance(spectrum: Float32Array, binHz: number, midi: numbe
   return Math.max(-30, high - low);
 }
 
+/** Al seguir sonando varias teclas, YIN puede devolver su frecuencia común
+ * (p. ej. Do2 al mantener Do4 + Mi4). Comprobamos que exista ese bajo en la señal. */
+export function isChordUndertone(
+  spectrum: Float32Array, binHz: number, chord: readonly number[], midi: number,
+  tolerance: number, minRms: number,
+): boolean {
+  const levels = chord.map(key => peakAt(spectrum, binHz, key, tolerance));
+  const floor = chordFloor(Math.max(...levels), levels.length, minRms);
+  return levels.filter(level => level >= floor).length >= 2 &&
+    peakAt(spectrum, binHz, midi, tolerance) < floor;
+}
+
+function chordFloor(strongest: number, size: number, minRms: number): number {
+  return Math.max(20 * Math.log10(minRms * 0.1), strongest - (size >= 3 ? 26 : 22));
+}
+
 /** Comprueba las alturas concretas del grupo MIDI usando el espectro de Web Audio. */
 export function analyzeChord(
   spectrum: Float32Array, binHz: number, expected: readonly number[], tolerance: number, minRms: number,
@@ -40,7 +56,7 @@ export function analyzeChord(
     return Math.max(direct, Math.min(second, third, direct + 10));
   });
   const strongest = Math.max(...levels);
-  const floor = Math.max(20 * Math.log10(minRms * 0.1), strongest - (expected.length >= 3 ? 26 : 22));
+  const floor = chordFloor(strongest, levels.length, minRms);
   const heard: number[] = [];
   let rising = false;
   for (const [index, midi] of expected.entries()) {

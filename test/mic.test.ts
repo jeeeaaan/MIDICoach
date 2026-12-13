@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { NoteTracker } from "../src/audio/noteTracker";
 import type { TrackerFrame } from "../src/audio/noteTracker";
 import { MicInput } from "../src/audio/micInput";
-import { analyzeChord } from "../src/audio/chordDetector";
+import { analyzeChord, isChordUndertone } from "../src/audio/chordDetector";
 
 import type { MicEnv, MicState } from "../src/audio/micInput";
 import { detectPitch, midiToFreq, rms } from "../src/audio/pitch";
@@ -34,6 +34,17 @@ function run(frames: TrackerFrame[], tracker = new NoteTracker()): number[] {
 const repeat = (f: TrackerFrame, n: number): TrackerFrame[] => Array.from({ length: n }, () => f);
 
 describe("Detección de acordes", () => {
+  it("distingue un Do2 tocado sobre Do4 + Mi4 de la frecuencia común del acorde", () => {
+    const spectrum = new Float32Array(4096).fill(-100);
+    const residual = () => isChordUndertone(spectrum, 1, [60, 64], 36, 35, 0.01);
+    spectrum[262] = -35;
+    assert.equal(residual(), false, "una tecla sola no basta para atribuir el bajo al acorde");
+    spectrum[330] = -36;
+    assert.equal(residual(), true);
+    spectrum[65] = -48;
+    assert.equal(residual(), false, "el bajo también está presente en el espectro");
+  });
+
   it("separa una resonancia del pedal de una tecla extra que vuelve a sonar", () => {
     const before = new Float32Array(4096).fill(-100);
     before[262] = -35;
@@ -231,7 +242,7 @@ describe("micrófono + motor de práctica", () => {
 
 // ---- Liberación de recursos con un entorno simulado ----
 
-function fakeEnv() {
+function fakeEnv(tones: number[] = []) {
   const log = { trackStops: 0, ctxClosed: false, sourceDisconnected: false, ctxCreated: 0 };
   const track = { stop: () => log.trackStops++, onended: null as null | (() => void) };
   const stream = { getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream;
@@ -245,9 +256,22 @@ function fakeEnv() {
     },
     createAnalyser: () => ({
       fftSize: 2048,
+      get frequencyBinCount() { return this.fftSize / 2; },
       smoothingTimeConstant: 0,
       connect: () => undefined,
-      getFloatTimeDomainData: () => undefined,
+      getFloatTimeDomainData: (samples: Float32Array) => {
+        samples.fill(0);
+        for (const midi of tones) {
+          const step = 2 * Math.PI * midiToFreq(midi) / ctx.sampleRate;
+          for (let i = 0; i < samples.length; i++) samples[i] += 0.05 * Math.sin(i * step);
+        }
+      },
+      getFloatFrequencyData(spectrum: Float32Array) {
+        spectrum.fill(-100);
+        for (const midi of tones) {
+          spectrum[Math.round(midiToFreq(midi) * this.fftSize / ctx.sampleRate)] = -40;
+        }
+      },
     }),
     createMediaStreamSource: () => ({
       connect: () => undefined,
@@ -263,6 +287,65 @@ function fakeEnv() {
   });
   return { log, track, stream, env };
 }
+
+describe("MicInput: transición de acorde a nota", () => {
+  it("un acorde sostenido no completa la repetición hasta volver a tocarlo", async t => {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const chord = [60, 64];
+    const tones = [...chord];
+    const f = fakeEnv(tones);
+    let accepted = 0;
+    const mic = new MicInput({
+      onState: () => {},
+      expectedChord: () => chord,
+      onChord: () => { accepted++; },
+      onNote: () => assert.fail("nota individual durante un acorde"),
+      onDetected: () => {},
+    }, {}, f.env(async () => f.stream));
+    await mic.start();
+    try {
+      for (let i = 0; i < 12; i++) t.mock.timers.tick(25);
+      assert.equal(accepted, 1);
+      tones.length = 0;
+      t.mock.timers.tick(25);
+      tones.push(...chord);
+      for (let i = 0; i < 3; i++) t.mock.timers.tick(25);
+      assert.equal(accepted, 2);
+    } finally {
+      mic.stop();
+    }
+  });
+
+  for (const chord of [[60, 64], [60, 67], [60, 64, 67]]) {
+    it(`mantener ${chord.join("+")} no inventa un bajo y permite tocar un Do2 real`, async t => {
+      t.mock.timers.enable({ apis: ["setInterval"] });
+      const tones = [...chord];
+      const f = fakeEnv(tones);
+      const notes: number[] = [];
+      const displayed: number[] = [];
+      let accepted = 0;
+      const mic = new MicInput({
+        onState: () => {},
+        expectedChord: () => accepted ? null : chord,
+        onChord: () => { accepted++; },
+        onNote: midi => notes.push(midi),
+        onDetected: midi => { if (midi !== null) displayed.push(midi); },
+      }, {}, f.env(async () => f.stream));
+      await mic.start();
+      try {
+        for (let i = 0; i < 12; i++) t.mock.timers.tick(25);
+        assert.equal(accepted, 1);
+        assert.deepEqual(notes, [], "el acorde sostenido no debe emitir una nota adicional");
+        assert.deepEqual(displayed, [], "la pantalla no debe mostrar una nota fantasma");
+        tones.splice(0, tones.length, 36);
+        for (let i = 0; i < 5; i++) t.mock.timers.tick(25);
+        assert.deepEqual(notes, [36]);
+      } finally {
+        mic.stop();
+      }
+    });
+  }
+});
 
 describe("MicInput: recursos y errores", () => {
   const handlers = () => {

@@ -280,10 +280,14 @@ export async function runPracticeChecks(frame, filename, log) {
     const sound = async name => ctx.decodeAudioData(await (await fetch("/samples/salamander/" + name + ".mp3")).arrayBuffer());
     const [c4, fs4, c5] = await Promise.all(["C4", "Fs4", "C5"].map(sound));
     const samples = new Map([[60, c4], [63, source.buffer], [66, fs4], [72, c5]]);
-    let chordTrace = [];
     const playKeys = async (midis, duration = 650) => {
+      const before = el("done").textContent;
+      const target = el("expected").textContent;
+      const visibility = [frame.contentDocument.visibilityState];
+      const onVisibility = () => visibility.push(frame.contentDocument.visibilityState);
+      frame.contentDocument.addEventListener("visibilitychange", onVisibility);
       const start = ctx.currentTime + 0.03;
-      chordTrace = [];
+      const chordTrace = [];
       let peak = 0;
       let readings = 0;
       let lastReading = performance.now();
@@ -319,16 +323,20 @@ export async function runPracticeChecks(frame, filename, log) {
       await new Promise(resolve => setTimeout(resolve, duration + 320));
       observer.disconnect();
       meter.disconnect();
-      chordTrace.push("Nivel máximo " + peak.toFixed(3) + " · " + readings + " lecturas · Mayor intervalo " +
-        Math.round(longestGap) + " ms · Tiempo de audio desde el ataque " +
-        Math.round((ctx.currentTime - start) * 1000) + " ms");
+      frame.contentDocument.removeEventListener("visibilitychange", onVisibility);
+      log.push("MUESTRA " + JSON.stringify({
+        midis, target, before, after: el("done").textContent, errors: el("errors").textContent,
+        state: el("state").textContent, visibility, peak: Number(peak.toFixed(3)), readings,
+        gapMs: Math.round(Math.max(longestGap, performance.now() - lastReading)),
+        audioMs: Math.round((ctx.currentTime - start) * 1000), trace: chordTrace.slice(-8),
+      }));
+      return chordTrace;
     };
     const checkChord = (completed, message) => {
       const progress = el("done").textContent;
       if (progress !== completed + " / 20") {
         log.push("Progreso " + progress + " · " + el("state").textContent +
           " · Pendiente " + el("expected").textContent + " · Errores " + el("errors").textContent);
-        log.push(...chordTrace.slice(-6));
       }
       check(progress === completed + " / 20", message);
     };
@@ -336,11 +344,12 @@ export async function runPracticeChecks(frame, filename, log) {
     click("play");
     await until(() => el("expected").textContent.includes("Do4"), "Empezar el ejercicio de acordes");
     await playKeys([60]);
+    checkChord(0, "Do4 solo no completa Do + Mi");
     await playKeys([60, 65]);
-    check(el("done").textContent === "0 / 20", "Do solo y Do + Fa no completan Do + Mi");
+    checkChord(0, "Do + Fa no completa Do + Mi");
     await playKeys([60, 64], 1400);
     checkChord(2, "Mantener Do4 y Mi4 pulsados avanza una sola vez");
-    await playKeys([60, 67]);
+    const fifthTrace = await playKeys([60, 67]);
     checkChord(4, "El micrófono reconoce Do + Sol");
     await until(() => el("state").textContent.includes("Esper"), "Esperar la octava");
     await playKeys([60]);
@@ -348,7 +357,7 @@ export async function runPracticeChecks(frame, filename, log) {
     await playKeys([60, 72]);
     checkChord(6, "El micrófono reconoce Do4 + Do5");
     await until(() => el("state").textContent.includes("Esper"), "Esperar la tríada");
-    await playKeys([60, 64, 67]);
+    const triadTrace = await playKeys([60, 64, 67]);
     checkChord(9, "El micrófono reconoce la tríada de Do");
     await until(() => el("state").textContent.includes("Esper"), "Esperar la melodía");
     const melody = playSoft(261.63);
@@ -371,6 +380,10 @@ export async function runPracticeChecks(frame, filename, log) {
     await until(() => el("done").textContent === "20 / 20", "Añadir La4 sin soltar las tres teclas anteriores");
     shared.forEach(tone => tone.stop());
     check(el("errors").textContent === "0", "Cuatro notas simultáneas completan el ejercicio");
+    check(!triadTrace.some(line => /^Se oye: Do[23](?:$| ·)/.test(line)),
+      "Al soltar la tríada no se muestra un Do grave inexistente");
+    check(!fifthTrace.some(line => line.includes("Faltan Do5")),
+      "Mientras suena Do + Sol no se reclama la octava siguiente por adelantado");
     await new Promise(resolve => setTimeout(resolve, 250));
     click("restart");
     click("micSequential");

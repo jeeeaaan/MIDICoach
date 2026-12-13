@@ -84,8 +84,11 @@ try {
     }),
   ]);
   const checks = JSON.parse(body);
-  for (const line of checks) console.log(line);
-  if (!checks.length || checks.some(line => line.startsWith("FALLO"))) process.exitCode = 1;
+  const failed = !checks.length || checks.some(line => line.startsWith("FALLO"));
+  for (const line of checks) {
+    if (failed || process.env.MIDICOACH_TRACE_MIC === "1" || !line.startsWith("MUESTRA ")) console.log(line);
+  }
+  if (failed) process.exitCode = 1;
 } finally {
   clearTimeout(timeout);
   browser?.kill();
