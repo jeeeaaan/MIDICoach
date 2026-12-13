@@ -148,6 +148,49 @@ export async function runPracticeChecks(frame, filename, log) {
   check(el("songView").getClientRects().length && el("done").textContent === "1 / 15" &&
     el("errors").textContent === "1" && el("playLabel").textContent === "Pausar",
     "MIDI avanza en pantalla completa y Esc conserva la práctica y los errores");
+
+  frame.style.width = "320px";
+  frame.style.height = "680px";
+  click("helpLink");
+  const help = el("help");
+  await until(() => !help.hidden && el("state").textContent === "En pausa", "Abrir la ayuda en plena práctica");
+  const tasks = [...help.querySelectorAll(".help-start > details")];
+  check(tasks.map(task => task.id).join() === "ayuda-prueba,ayuda-inicio,ayuda-tramos" &&
+    tasks.every(task => task.getBoundingClientRect().bottom <= 680),
+    "A 320 px las tres tareas principales están a la vista");
+  const toggleTopic = id => el(id).querySelector("summary").click();
+  toggleTopic("ayuda-tramos");
+  check(el("ayuda-tramos").open && el("ayuda-tramos").textContent.includes("Repetir A–B"),
+    "La guía permite consultar cómo repetir sin alterar el tramo");
+  toggleTopic("ayuda-controles");
+  el("ayuda-controles").querySelector('a[href="#ayuda-digitacion"]').click();
+  const fingers = el("ayuda-digitacion");
+  await until(() => fingers.open, "Seguir el enlace a la digitación");
+  check(fingers.querySelectorAll(".help-fingers li").length === 5 &&
+    fingers.querySelectorAll(".help-more:not([open])").length === 2 &&
+    fingers.getBoundingClientRect().top >= el("helpBack").getBoundingClientRect().bottom,
+    "La digitación abre con los cinco dedos y las opciones avanzadas plegadas");
+  for (const [width, height] of [[320, 680], [740, 360]]) {
+    frame.style.width = width + "px";
+    frame.style.height = height + "px";
+    help.scrollTop = help.scrollHeight;
+    const back = el("helpBack").getBoundingClientRect();
+    check(help.scrollWidth <= help.clientWidth && back.top >= 0 && back.bottom <= height && back.right <= width,
+      "Volver a la práctica sigue visible al final de la ayuda a " + width + " × " + height);
+  }
+  playNote(64);
+  click("helpBack");
+  await until(() => help.hidden, "Salir de la guía");
+  check(el("done").textContent === "1 / 15" && el("errors").textContent === "1" &&
+    el("playLabel").textContent === "Reanudar" && frame.contentDocument.activeElement === el("play"),
+    "Volver de la ayuda conserva la pausa y los aciertos y enfoca Reanudar");
+  click("play");
+  await until(() => el("expected").textContent.includes("Mi4") && el("state").textContent.includes("Esper"),
+    "Reanudar en el segundo Mi4 tras consultar la ayuda");
+  playNote(64);
+  await until(() => el("done").textContent === "2 / 15", "Completar el segundo Mi4 después de la ayuda");
+  check(el("errors").textContent === "1", "La canción sigue desde la nota pendiente al cerrar la guía");
+  frame.style.cssText = originalStyle;
   click("restart");
   // Pasaje de la demo que comienza en la tercera nota. El repaso debe conservar el límite A.
   click("practiceOptionsTitle");
@@ -371,6 +414,16 @@ export async function runPracticeChecks(frame, filename, log) {
       if (afterLoss !== beforeLoss[i]) log.push("Geometría: " + beforeLoss[i] + " → " + afterLoss);
       check(afterLoss === beforeLoss[i], "El aviso de desconexión no mueve el piano a " + size.join(" × "));
     });
+    frame.style.width = "360px";
+    frame.style.height = "740px";
+    click("micFeedback");
+    await until(() => !help.hidden && el("ayuda-microfono").open, "Abrir la ayuda desde el aviso del micrófono");
+    const micTopic = el("ayuda-microfono").getBoundingClientRect();
+    check(micTopic.top >= el("helpBack").getBoundingClientRect().bottom && micTopic.top < 740 &&
+      el("ayuda-microfono").textContent.includes("Reconectar"), "El aviso abre las soluciones del micrófono");
+    click("helpBack");
+    await until(() => help.hidden, "Volver de la ayuda del micrófono");
+    check(frame.contentDocument.activeElement === el("micRetry"), "La ayuda devuelve el foco a Reconectar");
     frame.style.cssText = originalStyle;
     click("micRetry");
     await until(() => !el("micRetry").hidden, "Conservar Reconectar si el dispositivo sigue ausente");
@@ -521,6 +574,7 @@ export async function runPracticeChecks(frame, filename, log) {
     await until(() => el("micFeedback").textContent.includes("Falta La4"), "Indicar la nota que falta");
     measureMic(320, 680);
     check(["micNote", "micFeedback"].every(id => el(id).scrollWidth <= el(id).clientWidth) &&
+      el("micFeedback").hash === "#ayuda-microfono" &&
       el("micNote").textContent.includes("Do4 Mi4 Sol4"), "A 320 px caben las tres notas detectadas y la que falta");
     frame.style.cssText = originalStyle;
     shared.push(playSoft(440));

@@ -147,9 +147,23 @@ try {
   await startMode("practice");
   await waitFor(() => evaluate("document.getElementById('expected').textContent.includes('Mi4')"), "esperar Mi4");
   check("Sin conexión: Practicar espera la primera nota", true);
-  await evaluate("location.hash = '#ayuda'");
-  await waitFor(() => evaluate("!document.getElementById('help').hidden"), "abrir ayuda");
-  check("Sin conexi\u00f3n: la ayuda se abre", (await evaluate("!document.getElementById('help').hidden")) === true);
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 740, deviceScaleFactor: 1, mobile: true });
+  await evaluate("document.getElementById('helpLink').click()");
+  await waitFor(() => evaluate("!document.getElementById('help').hidden && document.getElementById('state').textContent === 'En pausa'"), "abrir ayuda y pausar");
+  await evaluate("document.querySelector('#ayuda-tramos > summary').click()");
+  check("Sin conexión: la ayuda móvil muestra cómo repetir un pasaje", await evaluate(
+    "document.getElementById('ayuda-tramos').open && document.getElementById('ayuda-tramos').innerText.includes('Repetir A–B')"));
+  await evaluate("location.hash = '#ayuda-instalar'");
+  await waitFor(() => evaluate("document.getElementById('ayuda-instalar').open"), "abrir instalación");
+  check("Sin conexión: la instalación y los créditos siguen disponibles", await evaluate(
+    "document.getElementById('ayuda-instalar').innerText.includes('Sin conexión') && !!document.querySelector('#ayuda-creditos a[href*=creativecommons]')"));
+  await evaluate("document.getElementById('helpBack').click()");
+  await waitFor(() => evaluate("document.getElementById('help').hidden"), "volver de la ayuda");
+  check("Sin conexión: volver conserva la pausa", await evaluate("document.getElementById('playLabel').textContent === 'Reanudar'"));
+  await evaluate("document.getElementById('play').click()");
+  await waitFor(() => evaluate("document.getElementById('state').textContent.includes('Esper')"), "reanudar sin red");
+  check("Sin conexión: la práctica espera la misma nota tras consultar la ayuda", await evaluate(
+    "document.getElementById('expected').textContent.includes('Mi4') && document.getElementById('done').textContent === '0 / 15'"));
 
   const sampleOffline = await evaluate("fetch('/samples/salamander/C4.mp3').then(async r => r.status + ':' + (await r.arrayBuffer()).byteLength)");
   check("Sin conexi\u00f3n: la muestra ya usada sigue disponible", sampleOffline === sampleOnline, sampleOffline);

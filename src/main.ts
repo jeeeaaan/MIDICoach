@@ -933,7 +933,7 @@ function renderMicNotice(): void {
   const message = micNotice(micInfo);
   if (els.micFeedback.textContent === message) return;
   els.micFeedback.textContent = message;
-  els.micFeedback.title = message;
+  els.micFeedback.hidden = !message;
 }
 
 function updateMicRange(): void {
@@ -1087,6 +1087,10 @@ const mic = new MicInput({
     if (state === "error" && inputMode === "mic") {
       setInputMode("midi");
       say(message, "error");
+      const link = document.createElement("a");
+      link.href = "#ayuda-microfono";
+      link.textContent = "Ayuda del micrófono";
+      els.message.append(" ", link);
     }
   },
 });
@@ -1343,10 +1347,11 @@ window.addEventListener("keydown", (e) => {
 let helpOpen = false;
 function syncView(): void {
   const wantHelp = location.hash.startsWith("#ayuda");
+  const returning = helpOpen && !wantHelp;
   if (wantHelp && !helpOpen) {
     fullscreen.leave();
-    helpOpen = true;
     setSettingsOpen(false);
+    if (!mic.calibrating) openMicSettings(false);
     if (calibration) {
       endCalibration();
       say("Calibración cancelada.", "info");
@@ -1356,19 +1361,25 @@ function syncView(): void {
       if (s === "running" || s === "waiting") engine.pause();
     }
     pressed.clear();
-  } else if (!wantHelp && helpOpen) {
-    helpOpen = false;
   }
+  helpOpen = wantHelp;
   els.help.hidden = !wantHelp;
   for (const v of els.practiceViews) v.hidden = wantHelp;
   if (wantHelp) {
     const section = location.hash === "#ayuda" ? null : document.getElementById(location.hash.slice(1));
-    if (section instanceof HTMLDetailsElement) {
+    if (section instanceof HTMLDetailsElement && els.help.contains(section)) {
       section.open = true;
+      section.querySelector("summary")?.focus({ preventScroll: true });
       section.scrollIntoView({ block: "start" });
     } else {
       els.help.scrollTop = 0;
+      $("helpTitle").focus({ preventScroll: true });
     }
+  } else if (returning) {
+    const target = !els.micBar.hidden && !els.micRetry.hidden ? els.micRetry
+      : song && !els.play.disabled ? els.play : $("helpLink");
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "nearest" });
   }
 }
 window.addEventListener("hashchange", syncView);

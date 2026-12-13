@@ -104,7 +104,9 @@
             <span id="micState">Conectando</span>
           </div>
           <span id="micNote" title="Notas que se oyen ahora">Se oye: —</span>
-          <span id="micFeedback" role="status" aria-atomic="true"></span>
+          <span class="mic-notice" role="status" aria-atomic="true">
+            <a id="micFeedback" href="#ayuda-microfono" title="Ayuda del micrófono" hidden></a>
+          </span>
         </div>
         <div class="mic-actions">
           <label class="toggle" id="micSequentialControl" title="Tocar los acordes una tecla a la vez">
@@ -340,243 +342,166 @@
     <section id="help" class="help" aria-labelledby="helpTitle" hidden>
       <article class="help-body">
         <div class="help-head">
-          <h2 id="helpTitle">Guía de uso</h2>
+          <h2 id="helpTitle" tabindex="-1">Ayuda</h2>
           <a id="helpBack" class="btn primary" href="#">← Volver a la práctica</a>
         </div>
-        <p class="help-note">
-          Tu práctica no se pierde al abrir la ayuda: se queda en pausa y puedes reanudarla al volver.
-        </p>
+        <p class="help-note">Al abrir la ayuda se pausa la canción. Al volver, pulsa <em>Reanudar</em> para seguir donde te quedaste.</p>
 
         <section class="help-start" aria-labelledby="quickStartTitle">
-          <h3 id="quickStartTitle">Tu primera práctica</h3>
-          <ol>
-            <li>Pulsa <strong>Probar una canción</strong>.</li>
-            <li>En modo <strong>Practicar</strong>, pulsa <strong>Iniciar</strong>.</li>
-            <li>Cuando la canción se detenga, toca la tecla resaltada en el piano o en la pantalla.</li>
-          </ol>
+          <h3 id="quickStartTitle">¿Qué quieres hacer?</h3>
+          <details id="ayuda-prueba" class="help-topic">
+            <summary>Probar una canción</summary>
+            <ol>
+              <li>Vuelve a la práctica y pulsa <em>Probar una canción</em>. También puedes usar <em>Abrir mi MIDI</em> para elegir un archivo <code>.mid</code> o <code>.midi</code>.</li>
+              <li>Elige <em>Practicar</em> y pulsa <em>Iniciar</em> bajo el teclado.</li>
+              <li>Cuando las notas lleguen abajo, toca las teclas resaltadas. Puedes hacerlo en la pantalla.</li>
+            </ol>
+            <p>Para oír la canción primero, elige <em>Escuchar</em>, activa <em>Audio</em> y pulsa <em>Iniciar</em>.</p>
+          </details>
+
+          <details id="ayuda-inicio" class="help-topic">
+            <summary>Conectar el piano</summary>
+            <ol>
+              <li>Enciende tu teclado MIDI y conéctalo por USB.</li>
+              <li>Pulsa <em>Conectar piano</em> junto a <em>Abrir mi MIDI</em> y acepta el permiso del navegador.</li>
+              <li>En <em>Ajustes</em>, elige el dispositivo y el tamaño de tu teclado. Toca una tecla y comprueba que su nombre aparece junto a <em>Calibrar</em>.</li>
+            </ol>
+            <p>Ya puedes abrir tu MIDI o probar una canción. Si tu piano no tiene salida MIDI, puedes <a href="#ayuda-microfono">usar el micrófono</a>.</p>
+          </details>
+
+          <details id="ayuda-tramos" class="help-topic">
+            <summary>Repetir un pasaje</summary>
+            <p>Si el resumen te propone un pasaje, pulsa <em>Practicar este tramo</em>. Revisa los límites y pulsa <em>Iniciar</em>.</p>
+            <ol>
+              <li>Para elegirlo tú, abre <em>Opciones</em> bajo el teclado. Marca las pistas y entra en <em>Tramo A–B</em>.</li>
+              <li>En <em>Alcance</em>, elige <em>Repetir A–B</em>. Selecciona la primera nota o acorde en <em>A · Desde</em> y el último en <em>B · Hasta</em>.</li>
+              <li>Pulsa <em>Iniciar</em>. Al completar B volverás a A. Para salir del bucle, pulsa <em>Tramo A–B · Quitar</em>.</li>
+            </ol>
+            <p>Puedes bajar la velocidad al 75 % o al 50 % mientras tocas. Activa <em>Cuenta de entrada</em> antes de empezar si quieres cuatro pulsos al inicio de cada vuelta.</p>
+          </details>
         </section>
 
-        <details id="ayuda-inicio" class="help-topic">
-          <summary>Conectar el piano y abrir una canción</summary>
-          <ol>
-            <li>
-              <strong>Conecta tu piano.</strong> Enciende tu teclado MIDI, conéctalo por USB y pulsa
-              <em>Conectar piano</em> junto a <em>Abrir mi MIDI</em>. Acepta el permiso del navegador.
-              El teclado aparecerá en la lista de dispositivos de <em>Ajustes</em>.
-            </li>
-            <li>
-              <strong>Abre una canción.</strong> Pulsa <em>Abrir mi MIDI</em> y elige un archivo
-              <code>.mid</code> o <code>.midi</code>. Si solo quieres probar, usa <em>Probar una canción</em>.
-            </li>
-            <li>
-              <strong>Elige qué practicar.</strong> Abre <em>Opciones</em> bajo el teclado y marca las pistas que quieres tocar (por ejemplo, una por cada mano).
-            </li>
-            <li>
-              <strong>Pulsa <em>Iniciar</em>.</strong> Las notas caen hacia el teclado. Cuando llegan abajo, la canción
-              espera a que toques la tecla correcta.
-            </li>
-          </ol>
-          <p>
-            Sin piano también puedes practicar con las teclas dibujadas en pantalla. Para reproducir la canción completa
-            sin ninguna entrada, elige <em>Escuchar</em> y activa <em>Audio</em> en la barra inferior.
-          </p>
-        </details>
-
+        <h3>Durante la práctica</h3>
         <details id="ayuda-modos" class="help-topic">
-          <summary>Elegir entre practicar y escuchar</summary>
-          <ul>
-            <li><strong>Practicar:</strong> la canción se detiene en cada nota o acorde hasta que tocas las teclas correctas.</li>
-            <li><strong>Escuchar:</strong> reproduce todas las pistas de principio a fin, sin esperar MIDI, micrófono ni teclado visual. Puedes pausar, reanudar, reiniciar y cambiar la posición.</li>
-          </ul>
-          <p>
-            La práctica se organiza por <strong>pistas</strong>. En muchas canciones, una pista es la mano derecha
-            (melodía) y otra la mano izquierda (acompañamiento), pero depende de cada archivo: los nombres vienen del MIDI.
-          </p>
-          <ul>
-            <li><strong>Mano derecha o izquierda:</strong> marca solo la pista de esa mano. Las demás pistas suenan como acompañamiento.</li>
-            <li><strong>Ambas manos:</strong> marca las dos pistas. Se tocan juntas, como una sola secuencia de notas.</li>
-            <li>
-              <strong>Notas:</strong> la canción se detiene en cada nota y espera a que pulses esa tecla. Si pulsas otra
-              tecla, cuenta como error y sigue esperando.
-            </li>
-            <li>
-              <strong>Acordes:</strong> las notas que suenan casi a la vez (en un margen de unos 30 milisegundos) forman
-              un acorde. Debes pulsar todas sus teclas dentro de un margen corto (unos 150 ms) desde la primera
-              acertada; si tardas más, el acorde se reinicia y lo intentas de nuevo.
-            </li>
-            <li>Si pulsas una tecla mucho antes de que llegue su nota (más de 0,2 s), se ignora y no cuenta como error.</li>
-          </ul>
-        </details>
-
-        <details id="ayuda-tramos" class="help-topic">
-          <summary>Repetir un pasaje</summary>
-          <ol>
-            <li>En <em>Opciones</em>, marca las pistas que quieres tocar y elige <em>Tramo A–B</em>.</li>
-            <li>En <em>Alcance</em>, elige <em>Tocar el tramo una vez</em> o <em>Repetir A–B</em>. Indica la primera nota o acorde en <em>A · Desde</em> y el último en <em>B · Hasta</em>. Ambos se incluyen.</li>
-            <li>Antes de pulsar <em>Iniciar</em>, puedes activar <em>Cuenta de entrada (4 pulsos)</em>. Verás la cuenta antes de tocar y al empezar cada vuelta. Los pulsos suenan si <em>Audio</em> está activo.</li>
-          </ol>
-          <p>Al acertar B, el modo de repetición vuelve a A. Para practicar desde el principio y seguir hasta el final, elige <em>Canción completa</em>.</p>
-          <p>El selector de velocidad junto a <em>Practicar</em> permite tocar al 50 %, 75 % o 100 %. Puedes ajustarlo durante la práctica sin perder la posición. La canción sigue esperando las teclas correctas.</p>
+          <summary>Elegir el modo y las pistas</summary>
+          <p><em>Practicar</em> espera a que toques cada nota o acorde. En <em>Opciones → Pistas</em>, marca las partes que quieres tocar. Si el archivo separa las manos, puedes practicar una o ambas. Con el audio activo, las demás pistas suenan como acompañamiento.</p>
+          <p><em>Escuchar</em> reproduce todas las pistas. Arrastra la barra para saltar a otro momento. Al cambiar de modo, la canción vuelve al inicio.</p>
+          <details class="help-more">
+            <summary>¿Cuándo cuenta un acorde?</summary>
+            <p>Las notas separadas por unos 30 ms o menos forman un acorde. Con el teclado, pulsa todas sus teclas en los 150 ms siguientes al primer acierto. Si tardas más, vuelve a tocar el acorde completo.</p>
+            <p>Si te adelantas más de 0,2 segundos, la práctica ignora la pulsación. Con el micrófono también puedes activar <a href="#ayuda-microfono">Nota por nota</a>.</p>
+          </details>
         </details>
 
         <details id="ayuda-digitacion" class="help-topic">
-          <summary>Ver qué dedo usar</summary>
-          <p><em>Siguiente nota sin digitación</em> recorre las notas tocables de las pistas de práctica y vuelve al inicio al llegar al final. Omite las que tienen dedo y las que marcaste como <em>Sin asignar</em>.</p>
-          <p>Para reutilizar una digitación, corrige la primera aparición del patrón y marca <em>Solo un fragmento</em>. En <em>Desde</em> elige el comienzo del patrón y en <em>Hasta</em> el final del tramo que quieres revisar. Abre <em>Copiar digitación a las repeticiones del tramo</em>, indica dónde termina la primera aparición y pulsa <em>Ver repeticiones</em>. La búsqueda compara las mismas notas y acordes en el mismo orden y con tiempos de entrada similares. Al aplicar, los cambios se guardan como manuales y se conservan las excepciones que ya editaste.</p>
-          <p>Si una pista contiene las dos manos, elige <em>Ambas manos</em> en <em>Mano para generar</em>. Las sugerencias tienen en cuenta las teclas que siguen pulsadas y respetan tus asignaciones manuales.</p>
-          <p>El editor muestra solo las notas que puedes tocar, en la octava adaptada. Si generas una pista completa y cambias el rango del teclado, se recalculan sus sugerencias. Para digitaciones anteriores o por fragmentos, vuelve a generar el tramo que quieras adaptar.</p>
-          <p>Abre <em>Opciones → Digitación</em> bajo el teclado y pulsa <em>Editar digitación</em>. Elige una nota en la lista o tócala en la zona de notas descendentes. Asigna la mano y el dedo o elige <em>Sin asignar</em> para quitarlo.</p>
-          <p>Las indicaciones van del 1 (pulgar) al 5 (meñique). El fondo es morado para la mano izquierda y azul para la derecha. Si el número queda al lado de una nota corta o estrecha, la línea indica a cuál pertenece. Usa <em>Mostrar digitación</em> para ocultar o mostrar los números mientras practicas.</p>
-          <p>Abre <em>Sugerencias automáticas</em>, selecciona la pista y <em>Mano para generar</em>, y pulsa <em>Generar digitación</em>. Puedes usar <em>Solo un fragmento</em> y elegir <em>Desde</em> y <em>Hasta</em> si la mano cambia a lo largo de una pista. Si un pasaje supera el alcance que admite el generador, puedes editarlo a mano.</p>
-          <p>Al volver a generar, se respetan tus correcciones y borrados. Elige <em>Permitir sugerencia</em> si quieres que la aplicación vuelva a proponer un dedo para esa nota.</p>
+          <summary>Leer y editar la digitación</summary>
+          <p>Los números indican qué dedo usar en cada mano.</p>
+          <ol class="help-fingers" aria-label="Dedos de cada mano">
+            <li><b>1</b> Pulgar</li>
+            <li><b>2</b> Índice</li>
+            <li><b>3</b> Medio</li>
+            <li><b>4</b> Anular</li>
+            <li><b>5</b> Meñique</li>
+          </ol>
+          <p>El morado indica la mano izquierda y el azul, la derecha. Si el número queda fuera de la nota, sigue la línea que los une.</p>
+          <ol>
+            <li>Abre <em>Opciones → Digitación</em> y pulsa <em>Editar digitación</em>.</li>
+            <li>Toca una nota descendente o elígela en la lista <em>Nota</em>.</li>
+            <li>Elige <em>Mano</em> y <em>Dedo</em>. Para borrar el número, elige <em>Sin asignar</em>. Los cambios se guardan en este navegador para esa canción.</li>
+          </ol>
+          <p>Con <em>Mostrar digitación</em> puedes ocultar los números sin borrarlos.</p>
+          <details class="help-more">
+            <summary>Completar notas y generar sugerencias</summary>
+            <p><em>Siguiente nota sin digitación</em> busca la siguiente nota tocable sin dedo y vuelve al inicio al llegar al final. Omite las que dejaste <em>Sin asignar</em>.</p>
+            <p>Abre <em>Sugerencias automáticas</em>. Elige la pista y la mano, o <em>Ambas manos</em> si comparten pista. Para limitar la selección, marca <em>Solo un fragmento</em> y ajusta <em>Desde</em> y <em>Hasta</em>. Pulsa <em>Generar digitación</em>.</p>
+            <p>Se respetan tus correcciones y borrados. Usa <em>Permitir sugerencia</em> para que una nota vuelva a recibir propuestas. Si un pasaje supera el alcance del generador, puedes editarlo a mano.</p>
+            <p>El editor muestra las notas en la octava adaptada. Cuando cambias el rango del teclado, se recalculan las sugerencias de pistas completas. Para fragmentos o digitaciones anteriores, vuelve a generarlas.</p>
+          </details>
+          <details class="help-more">
+            <summary>Copiar la digitación de un patrón</summary>
+            <ol>
+              <li>Corrige la primera aparición del patrón. En <em>Sugerencias automáticas</em>, elige la pista y marca <em>Solo un fragmento</em>.</li>
+              <li>En <em>Desde</em> elige el inicio del patrón y en <em>Hasta</em> el final de la zona donde buscar.</li>
+              <li>Abre <em>Copiar digitación a las repeticiones del tramo</em>. Indica el <em>Fin del patrón</em> y pulsa <em>Ver repeticiones</em>.</li>
+              <li>Revisa las coincidencias y pulsa <em>Aplicar a las repeticiones</em>. Se guardan como cambios manuales y se conservan las excepciones que ya editaste.</li>
+            </ol>
+            <p>La búsqueda compara notas y acordes en el mismo orden y con tiempos de entrada similares.</p>
+          </details>
         </details>
 
         <details id="ayuda-progreso" class="help-topic">
           <summary>Entender mi progreso y mis errores</summary>
-          <ul>
-            <li><strong>Barra de progreso:</strong> en Practicar, porcentaje de notas completadas; en Escuchar, posición sobre la duración total y control de búsqueda.</li>
-            <li><strong>Notas:</strong> en Practicar, notas completadas de la canción o del tramo, según las pistas elegidas. En Escuchar, notas cuyo inicio ya alcanzó el reloj (sin contar las omitidas).</li>
-            <li><strong>Errores:</strong> veces que pulsaste una tecla incorrecta. La tecla se marca en rojo un instante.</li>
-            <li><strong>Toca:</strong> la nota o acorde que debes tocar ahora; también se resalta en el teclado.</li>
-            <li>
-              <strong>Estado:</strong> <em>Listo</em> (sin empezar), <em>Reproduciendo</em> (las notas avanzan),
-              <em>Cuenta de entrada</em>, <em>Esperando tu nota</em> (la canción espera), <em>En pausa</em> y <em>Completada</em>.
-            </li>
-            <li>La práctica se pausa sola si cambias de pestaña, abres la ayuda o inicias la calibración.</li>
-          </ul>
-          <p>Al terminar la canción o el tramo, el resumen muestra las notas completadas. Si hubo fallos, pulsa <em>Ver detalle</em> para consultar las teclas equivocadas y los acordes fuera de tiempo. En repetición, la barra vuelve a empezar en A. Pulsa <em>Pausar</em> para ver el resumen acumulado, incluida la vuelta en curso.</p>
-          <p><em>Practicar este tramo</em> prepara la repetición del pasaje con más fallos. Incluye una nota o acorde antes y después cuando caben en tu selección. Puedes ajustar A y B antes de pulsar <em>Iniciar</em>. Para volver a la canción completa, pulsa <em>Tramo A–B · Quitar</em>.</p>
+          <p>En <em>Practicar</em>, la barra indica qué porcentaje de las notas seleccionadas completaste. <em>Toca</em> muestra lo que sigue. Si pulsas una tecla equivocada, se ilumina en rojo y se suma un error.</p>
+          <p>Al terminar, pulsa <em>Ver detalle</em> en el resumen para revisar las teclas equivocadas y los acordes fuera de tiempo. En repetición, pulsa <em>Pausar</em> para ver el acumulado, incluida la vuelta actual.</p>
+          <p>Si hubo fallos, <em>Practicar este tramo</em> prepara el pasaje con más dificultades. Incluye una nota o acorde antes y después cuando caben en tu selección. Puedes <a href="#ayuda-tramos">ajustar el tramo</a> antes de tocar.</p>
+          <p>En <em>Escuchar</em>, la barra indica el tiempo y el contador incluye las notas que ya empezaron, salvo las omitidas.</p>
         </details>
 
         <details id="ayuda-rango" class="help-topic">
           <summary>Adaptar las notas a mi teclado</summary>
-          <p>
-            Los pianos tienen distinto número de teclas y algunas canciones usan notas que tu teclado no tiene. Para
-            esto, elige tu tamaño en <em>Ajustes</em> o usa <em>Calibrar</em>.
-          </p>
-          <ol>
-            <li>Abre <em>Ajustes</em> y pulsa <em>Calibrar</em>.</li>
-            <li>Pulsa la tecla <strong>más grave</strong> (la de más a la izquierda).</li>
-            <li>Pulsa la tecla <strong>más aguda</strong> (la de más a la derecha).</li>
-          </ol>
-          <p>El rango se guarda para ese piano y se recupera la próxima vez. El mínimo es de 12 teclas.</p>
-          <p><strong>Cómo se adapta la canción</strong> (cada pista por separado):</p>
-          <ul>
-            <li>Si la pista cabe en tu teclado, no se cambia nada.</li>
-            <li>Si no cabe pero subiéndola o bajándola por octavas completas sí cabe, se mueve <strong>entera</strong>. Las notas conservan su nombre y la relación entre ellas.</li>
-            <li>
-              Si ningún desplazamiento sirve, las notas que no existen en tu piano se <strong>omiten</strong>: no tienes
-              que tocarlas, la canción no las espera y siguen sonando si el audio está activado.
-            </li>
-          </ul>
-          <p>
-            Las notas omitidas se dibujan en rojo tenue y las notas movidas de octava tienen un contorno blanco. Un
-            aviso bajo el título de la canción resume cuántas notas se movieron u omitieron.
-          </p>
+          <p>En <em>Ajustes</em>, elige 25, 37, 49, 61, 76 u 88 teclas. Para medir un rango personalizado, pulsa <em>Calibrar</em> y toca primero la tecla más grave y luego la más aguda. El mínimo es de 12 teclas. El rango se guarda para ese piano.</p>
+          <p>Si una pista cabe al moverla una o más octavas, se desplaza entera. Verás un contorno blanco en esas notas. Si la pista sigue sin caber, las notas fuera del rango se ven en rojo tenue. La práctica las omite y siguen sonando con el audio activo.</p>
         </details>
 
         <details id="ayuda-microfono" class="help-topic">
-          <summary>Practicar con micrófono</summary>
-          <p>
-            Permite practicar con un piano acústico o digital sin conexión MIDI. Elige <em>Micrófono</em> en
-            <em>Entrada de notas</em>; el navegador pedirá permiso para usar el micrófono en ese momento.
-          </p>
-          <ul>
-            <li>En <em>Configurar</em>, pulsa <em>Cargar ejercicio</em> para sustituir la canción actual por una prueba de 20 notas. Al final mantén Do4, Mi4 y Sol4 y añade La4 cuando el último acorde llegue al teclado.</li>
-            <li>Toca juntas las notas del acorde que indica <em>Toca</em>. Mantenlas un instante y suelta antes del siguiente acorde. La práctica espera hasta reconocer el conjunto. Los intentos incompletos o dudosos no suman errores.</li>
-            <li>Las octavas, las notas muy graves o cercanas y los acordes grandes pueden confundirse. Activa <em>Nota por nota</em> para tocar cada tecla por separado, en cualquier orden y sin límite de tiempo. <em>Toca</em> muestra las que faltan. Al cambiar esta opción se reinicia el acorde en curso.</li>
-            <li>Puedes ligar notas a una distancia de hasta cinco semitonos, como Do–Fa. Para saltos mayores, marca el inicio de la siguiente nota. Para repetir una tecla, vuelve a pulsarla.</li>
-            <li>En <em>Configurar</em> elige la entrada y comprueba que el medidor se mueve cuando tocas. Si el micrófono se desconecta, la práctica se pausa. Vuelve a conectarlo y, si sigue sin aparecer, pulsa <em>Reconectar</em>. Cuando veas <em>Escuchando</em>, pulsa <em>Reanudar</em>.</li>
-            <li>Para <em>Calibrar sensibilidad</em>, guarda silencio dos segundos y toca una nota suave. El navegador guarda el ajuste para ese dispositivo cuando lo puede identificar. <em>Restablecer sensibilidad</em> lo elimina.</li>
-            <li>El rango aproximado es de La1 a Mi7. Si hay notas fuera de ese rango, puedes cambiar al teclado MIDI o elegir otro tramo.</li>
-            <li>El panel indica qué notas del acorde detecta y cuáles faltan. Una señal dudosa deja la práctica en espera. Si la resonancia oculta un cambio de acorde, levanta el pedal y vuelve a tocar.</li>
-            <li>Funciona mejor en un lugar silencioso, con el micrófono cerca del piano y sin música de fondo. Con ruido puede fallar o registrar errores falsos.</li>
-            <li>Tarda un poco más en responder que un teclado MIDI y es menos fiable.</li>
-            <li>En este modo el audio de la canción está desactivado y el teclado MIDI no avanza la práctica.</li>
-            <li>Para apagarlo, pulsa <em>Detener micrófono</em> o vuelve a <em>Teclado MIDI</em>.</li>
-          </ul>
+          <summary>Usar el micrófono y resolver avisos</summary>
+          <p>En <em>Practicar</em>, abre <em>Ajustes → Cómo tocas</em>, elige <em>Micrófono</em> y acepta el permiso. En <em>Configurar</em>, elige la entrada y comprueba que el nivel sube al tocar.</p>
+          <dl class="help-list">
+            <dt>Sin conexión</dt>
+            <dd>Vuelve a conectar el micrófono. Si no aparece, pulsa <em>Reconectar</em> o elige otra entrada. Cuando veas <em>Escuchando</em>, pulsa <em>Reanudar</em>.</dd>
+            <dt>Señal incierta o ruido continuo</dt>
+            <dd>Acerca el micrófono al piano y apaga la música de fondo. En <em>Configurar</em>, pulsa <em>Calibrar sensibilidad</em>. Guarda silencio dos segundos y luego mantén una nota suave.</dd>
+            <dt>Faltan notas o se detecta una tecla extra</dt>
+            <dd>Compara <em>Se oye</em> con <em>Toca</em>. Suelta el pedal y vuelve a tocar el acorde completo. Si se atasca, activa <em>Nota por nota</em>. El acorde se reinicia y puedes tocar sus teclas en cualquier orden, sin límite de tiempo.</dd>
+            <dt>Hay notas fuera de La1–Mi7</dt>
+            <dd>Elige <a href="#ayuda-tramos">otro tramo</a> o <a href="#ayuda-inicio">conecta un teclado MIDI</a>.</dd>
+          </dl>
+          <p>Mientras usas el micrófono, el audio de la canción queda desactivado. Pulsa <em>Detener</em> para liberar la entrada y volver al teclado MIDI.</p>
+          <details class="help-more">
+            <summary>Ajustar la sensibilidad y probar acordes</summary>
+            <p>El navegador guarda la calibración cuando puede identificar el dispositivo. Para quitarla, pulsa <em>Restablecer sensibilidad</em>. Si tu piano está desafinado, prueba la tolerancia <em>Amplia</em> en <em>Ajustes</em>.</p>
+            <p>En <em>Configurar</em>, <em>Cargar ejercicio</em> sustituye la canción por una prueba de 20 notas. Al final, mantén Do4, Mi4 y Sol4 y añade La4 cuando llegue el último acorde.</p>
+            <p>Puedes ligar notas separadas por hasta cinco semitonos, como Do y Fa. Para repetir una tecla o dar un salto mayor, marca otro ataque. El micrófono puede confundir octavas, notas graves o cercanas y acordes grandes. Los intentos de acorde incompletos o dudosos no suman errores.</p>
+          </details>
         </details>
 
         <details id="ayuda-audio" class="help-topic">
           <summary>Configurar el audio</summary>
-          <ul>
-            <li>En <em>Practicar</em>, conecta un piano para habilitar <em>Audio</em>. Oirás el acompañamiento, la batería y tus notas acertadas; el acompañamiento espera contigo.</li>
-            <li>En <em>Escuchar</em>, activa <em>Audio</em> sin conectar ningún piano. Suenan todas las pistas melódicas y la batería con sus alturas originales.</li>
-            <li>Pausar silencia lo programado y reanudar continúa desde la misma posición. Al buscar, el audio y las notas visuales se reposicionan juntos.</li>
-            <li>La barra <em>Volumen</em> regula el nivel. Para silenciar por completo, desmarca <em>Audio</em>.</li>
-            <li>
-              Al activar el audio se descarga y prepara el sonido de piano (unos 2 MB, queda en tu equipo). Mientras
-              carga, o si falla, el piano suena con un sonido sintetizado más básico.
-            </li>
-            <li>
-              Solo los pianos (instrumentos 1 a 4 del estándar General MIDI) usan grabaciones. Los demás instrumentos y
-              la batería siguen siendo sonidos sintetizados, aproximaciones de los reales.
-            </li>
-          </ul>
+          <p>En <em>Practicar</em>, conecta tu teclado MIDI y activa <em>Audio</em> en <em>Ajustes</em>. Oirás tus aciertos, el acompañamiento y la batería. El acompañamiento espera contigo.</p>
+          <p>En <em>Escuchar</em>, pulsa <em>Audio</em> en la barra inferior. Suenan todas las pistas en su altura original, incluso sin un piano conectado. Ajusta el volumen en <em>Ajustes</em>.</p>
+          <p>La primera vez se descargan unos 2 MB de muestras de piano. Mientras cargan se usa un sonido básico. Los demás instrumentos y la percusión usan sonidos sintetizados.</p>
         </details>
 
         <details id="ayuda-controles" class="help-topic">
           <summary>Consultar los controles</summary>
           <dl class="help-list">
-            <dt>Abrir mi MIDI</dt>
-            <dd>Carga un archivo MIDI de tu computadora. Úsalo cada vez que quieras practicar otra canción.</dd>
-            <dt>Probar una canción</dt>
-            <dd>Carga una canción corta incluida en la aplicación, para probar sin buscar un archivo.</dd>
-            <dt>Entrada de notas</dt>
-            <dd>Elige cómo tocas: <em>Teclado MIDI</em> o <em>Micrófono (experimental)</em>. Solo una entrada avanza la práctica a la vez.</dd>
-            <dt>Detener micrófono / Tolerancia del micrófono</dt>
-            <dd>Detener apaga el micrófono y vuelve al teclado MIDI. La tolerancia (en Ajustes) es cuánto puede desafinar la nota; si tu piano acústico está algo desafinado, usa «Amplia».</dd>
-            <dt>Conectar piano</dt>
-            <dd>Pide permiso al navegador para usar tu teclado MIDI. Solo hace falta una vez por sesión.</dd>
-            <dt>Lista de dispositivos</dt>
-            <dd>Muestra los teclados MIDI detectados. Cámbiala si tienes más de uno conectado.</dd>
-            <dt>Audio (casilla)</dt>
-            <dd>Activa o desactiva el sonido. En Practicar se habilita con un piano conectado; en Escuchar no hace falta.</dd>
-            <dt>Volumen (barra)</dt>
-            <dd>Sube o baja el volumen del audio de la canción. Se habilita cuando el audio está activado.</dd>
-            <dt>Ajustes</dt>
-            <dd>Abre un panel con el tamaño del teclado, la calibración y la última tecla detectada.</dd>
-            <dt>Tamaño del teclado (en Ajustes)</dt>
-            <dd>Indica cuántas teclas tiene tu piano (25, 37, 49, 61, 76 u 88). Úsalo para que la canción se adapte a tu piano.</dd>
-            <dt>Calibrar (en Ajustes)</dt>
-            <dd>Mide el rango exacto de tu piano. Úsalo si tu teclado no coincide con ninguno de los tamaños de la lista.</dd>
-            <dt>Última tecla detectada (en Ajustes)</dt>
-            <dd>Muestra la última tecla que pulsaste. Sirve para comprobar que el piano responde.</dd>
-            <dt>Pistas (en Opciones)</dt>
-            <dd>En Practicar eliges qué partes vas a tocar. Deja al menos una marcada. En Escuchar se reproducen todas las pistas y tu selección se conserva para cuando vuelvas a Practicar.</dd>
-            <dt>Modo</dt>
-            <dd>Practicar espera cada nota o acorde. Escuchar reproduce la canción completa sin esperar entradas. Cambiar de modo vuelve al inicio.</dd>
-            <dt>Iniciar / Pausar / Reanudar</dt>
-            <dd>Controla la práctica o la reproducción. También funciona la barra espaciadora.</dd>
-            <dt>Pantalla completa</dt>
-            <dd>Usa el botón junto al nombre de la canción para ampliar el piano. Toca la zona de notas o mueve el ratón para ver los controles. Pulsa Salir o Esc para volver sin perder tu posición.</dd>
+            <dt>Iniciar, Pausar y Reanudar</dt>
+            <dd>Controlan la canción. También puedes usar la barra espaciadora cuando el foco esté fuera de los controles. Al cambiar de pestaña o abrir la ayuda, la canción se pausa.</dd>
             <dt>Reiniciar</dt>
-            <dd>Vuelve al inicio de la canción o del tramo seleccionado. En Practicar reinicia el progreso, los errores y el resumen de la sesión.</dd>
-            <dt>Tramo A–B y velocidad</dt>
-            <dd>Consulta <a href="#ayuda-tramos">Práctica por tramos</a> para configurar el pasaje, el ritmo y la cuenta de entrada.</dd>
-            <dt>Editar digitación</dt>
-            <dd>Consulta <a href="#ayuda-digitacion">Digitación</a> para generar o corregir los dedos que aparecen sobre las notas.</dd>
-            <dt>Posición (barra en Escuchar)</dt>
-            <dd>Cambia la posición temporal de la canción durante la reproducción o la pausa. En Practicar la barra sigue mostrando las notas completadas y no se puede arrastrar.</dd>
-            <dt>Ayuda</dt>
-            <dd>Abre esta guía. Con <em>Volver a la práctica</em> regresas donde estabas.</dd>
+            <dd>Vuelve al inicio de la canción o del tramo y borra el progreso, los errores y el resumen de esta práctica.</dd>
+            <dt>Pantalla completa</dt>
+            <dd>Pulsa el botón junto al nombre de la canción. Toca la zona de notas o mueve el ratón para ver los controles. Pulsa <em>Salir</em> o Esc para volver.</dd>
+            <dt>Opciones</dt>
+            <dd>Elige <a href="#ayuda-modos">pistas</a>, configura la <a href="#ayuda-tramos">práctica por tramos</a> o edita la <a href="#ayuda-digitacion">digitación</a>.</dd>
+            <dt>Ajustes</dt>
+            <dd>Cambia la entrada, el <a href="#ayuda-rango">tamaño del teclado</a> o el <a href="#ayuda-audio">audio</a>. Allí también puedes ver la última tecla MIDI que tocaste.</dd>
           </dl>
         </details>
 
+        <h3>Más ayuda</h3>
         <details id="ayuda-problemas" class="help-topic">
           <summary>Resolver un problema</summary>
           <dl class="help-list">
             <dt>No se detecta el piano</dt>
-            <dd>Usa Chrome o Edge en una computadora. Comprueba que el piano esté encendido y conectado por USB, acepta el permiso del navegador, pulsa <em>Conectar piano</em> otra vez y cierra otros programas que usen el piano.</dd>
-            <dt>El micrófono no reconoce mis notas</dt>
-            <dd>Comprueba el permiso del navegador, acerca el micrófono al piano y pulsa «Calibrar sensibilidad» en «Configurar». Si el piano está desafinado, prueba la tolerancia «Amplia» en Ajustes. Si un acorde se atasca, activa «Nota por nota» y toca por separado las teclas pendientes.</dd>
+            <dd>Comprueba el cable USB y cierra otros programas que usen el piano. En Chrome o Edge de escritorio, pulsa <em>Conectar piano</em> y acepta el permiso.</dd>
+            <dt>El micrófono no reconoce las notas</dt>
+            <dd>Revisa el permiso del navegador y consulta <a href="#ayuda-microfono">los avisos del micrófono</a>.</dd>
             <dt>No se oye nada</dt>
-            <dd>Marca <em>Audio</em> y revisa el volumen de la aplicación y del equipo. En Practicar necesitas un piano conectado; en Escuchar no. Esta aplicación suena por las bocinas o audífonos de la computadora o teléfono.</dd>
+            <dd>Activa <a href="#ayuda-audio">Audio</a> y revisa el volumen del equipo. El sonido sale por las bocinas o los audífonos del dispositivo donde abriste MIDICoach.</dd>
             <dt>La canción no avanza</dt>
-            <dd>Mira el estado: si dice <em>Esperando tu nota</em>, toca la nota que indica <em>Toca</em>. Si dice <em>En pausa</em>, pulsa <em>Reanudar</em>. Comprueba en Ajustes que la última tecla detectada cambie al tocar.</dd>
+            <dd>Si ves <em>Esperando tu nota</em>, toca las teclas indicadas en <em>Toca</em>. Si ves <em>En pausa</em>, pulsa <em>Reanudar</em>.</dd>
             <dt>Las notas no coinciden con mis teclas</dt>
-            <dd>Revisa el tamaño del teclado en Ajustes o calibra de nuevo.</dd>
-
+            <dd>Comprueba el <a href="#ayuda-rango">rango del teclado</a> en Ajustes.</dd>
           </dl>
         </details>
 
@@ -590,7 +515,7 @@
             <dt>¿Qué necesito para usar la aplicación?</dt>
             <dd>Para Escuchar solo necesitas un navegador moderno con Web Audio. Para Practicar con un piano físico, usa un navegador con Web MIDI y un teclado por USB; también puedes usar el micrófono (experimental) o el teclado en pantalla.</dd>
             <dt>¿Se envía mi archivo a algún servidor?</dt>
-            <dd>No: el archivo se lee en tu navegador.</dd>
+            <dd>El archivo se lee en tu navegador y se queda en tu dispositivo.</dd>
             <dt>¿Qué se guarda en este navegador?</dt>
             <dd>El rango de cada piano calibrado y la digitación por canción. Abre de nuevo el mismo archivo MIDI de tu equipo para recuperar sus asignaciones. El progreso y el resumen duran hasta que recargas o cierras la aplicación.</dd>
           </dl>

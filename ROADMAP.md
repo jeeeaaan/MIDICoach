@@ -110,11 +110,13 @@ El resumen agrupa los fallos en intervalos de cuatro segundos y muestra hasta ci
 
 ## 5. Simplificar la ayuda
 
-- [ ] Abrir con tres tareas frecuentes. Probar una canción, conectar el piano y repetir un pasaje.
-- [ ] En digitación, explicar primero los números y cómo editar una nota. Dejar las sugerencias y la copia de patrones para después.
-- [ ] Enlazar los problemas del micrófono desde sus avisos. Conservar los enlaces existentes, la instalación sin conexión, los créditos y las licencias.
+- [x] Abrir con tres tareas frecuentes. Probar una canción, conectar el piano y repetir un pasaje.
+- [x] En digitación, explicar primero los números y cómo editar una nota. Dejar las sugerencias y la copia de patrones para después.
+- [x] Enlazar los problemas del micrófono desde sus avisos. Conservar los enlaces existentes, la instalación sin conexión, los créditos y las licencias.
 
 **Cierre** — Desde el teléfono se puede localizar una instrucción, volver a la canción en pausa y reanudar desde el mismo punto, también sin conexión.
+
+**Verificación del 12 de diciembre de 2026** — En Edge, la ayuda mostró las tres tareas a 320 × 680 y mantuvo visible el botón de regreso al desplazarse, también a 740 × 360. Con MIDI simulado, la práctica conservó el primer acierto y un error y se reanudó en el segundo Mi4. Desde el aviso de desconexión del micrófono simulado se pudo consultar la solución y volver a **Reconectar**. Sin servidor, a 360 × 740, se consultaron los tramos y la instalación y se reanudó la práctica en la misma nota. Se conservaron los 13 enlaces a temas anteriores, los créditos y la licencia.
 
 ## Comprobaciones antes de publicar
 
