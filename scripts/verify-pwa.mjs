@@ -2,14 +2,12 @@
 // Uso: npm run build && node scripts/verify-pwa.mjs
 // No añade dependencias: usa el protocolo de depuración (CDP) por WebSocket (Node >= 22).
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { preview } from "vite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
-const PORT = 4173;
-const CDP_PORT = 9333;
-const ORIGIN = `http://localhost:${PORT}`;
 const BROWSERS = [
   process.env.BROWSER_PATH,
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
@@ -44,19 +42,17 @@ if (!browserPath) {
   process.exit(2);
 }
 
-let preview = null;
+let server = null;
 let browser = null;
 const profile = mkdtempSync(join(tmpdir(), "mipiano-pwa-"));
-const stopPreview = () => {
-  preview?.kill();
-  preview = null;
-};
 
 try {
-  preview = spawn(process.execPath, [join(ROOT, "node_modules", "vite", "bin", "vite.js"), "preview", "--port", String(PORT), "--strictPort"], { cwd: ROOT, stdio: "ignore" });
+  server = await preview({ root: ROOT, configFile: false, preview: { host: "127.0.0.1", port: 0, open: false } });
+  const ORIGIN = `http://127.0.0.1:${server.httpServer.address().port}`;
   await waitFor(() => fetch(ORIGIN + "/").then((r) => r.ok), "servidor de vista previa");
 
-  browser = spawn(browserPath, ["--headless=new", `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${profile}`, "--no-first-run", "--disable-gpu", "about:blank"], { stdio: "ignore" });
+  browser = spawn(browserPath, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--disable-gpu", "about:blank"], { stdio: "ignore", windowsHide: true });
+  const CDP_PORT = await waitFor(() => parseInt(readFileSync(join(profile, "DevToolsActivePort"), "utf8"), 10), "puerto del navegador");
   await waitFor(() => fetch(`http://127.0.0.1:${CDP_PORT}/json/version`).then((r) => r.ok), "navegador");
   const target = await waitFor(async () => (await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json()).find((t) => t.type === "page"), "pesta\u00f1a");
 
@@ -94,9 +90,9 @@ try {
   await waitFor(() => evaluate("navigator.serviceWorker.getRegistration().then(r => !!r && !!r.active)"), "service worker activo");
   check("Service worker registrado y activo", true, await evaluate("navigator.serviceWorker.getRegistration().then(r => r.scope + ' ' + r.active.scriptURL)"));
 
-  await navigate(ORIGIN + "/"); // recarga: ya controlada por el service worker
-  await waitFor(() => evaluate("!!navigator.serviceWorker.controller"), "p\u00e1gina controlada");
-  check("La p\u00e1gina est\u00e1 controlada por el service worker tras recargar", true);
+  // Una recarga con red puede ocultar fallos en la primera lectura del precaché.
+  await waitFor(() => evaluate("!!navigator.serviceWorker.controller"), "página controlada");
+  check("El service worker controla la primera visita sin recargar", true);
 
   const cacheInfo = () => evaluate("(async()=>{const o={};for(const k of await caches.keys()){o[k]=(await (await caches.open(k)).keys()).map(r=>new URL(r.url).pathname)}return o})()");
   const c1 = await cacheInfo();
@@ -111,6 +107,12 @@ try {
   const inst = await send("Page.getInstallabilityErrors");
   check("El navegador no reporta errores de instalabilidad", (inst.installabilityErrors ?? []).length === 0, JSON.stringify(inst.installabilityErrors ?? []));
 
+  await evaluate(`(() => {
+    const keys = document.getElementById("keys");
+    keys.value = "61";
+    keys.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+
   // Muestra bajo demanda
   const sampleOnline = await evaluate("fetch('/samples/salamander/C4.mp3').then(async r => r.status + ':' + (await r.arrayBuffer()).byteLength)");
   check("Una muestra se descarga bajo demanda", sampleOnline.startsWith("200:"), sampleOnline);
@@ -118,7 +120,9 @@ try {
   check("...y queda guardada (solo esa)", JSON.stringify(c2["mipiano-samples-v1"]) === JSON.stringify(["/samples/salamander/C4.mp3"]), JSON.stringify(c2["mipiano-samples-v1"]));
 
   // ---- 2. Sin conexi\u00f3n: se apaga el servidor ----
-  stopPreview();
+  await navigate("about:blank");
+  await server.close();
+  server = null;
   await waitFor(() => fetch(ORIGIN + "/").then(() => false, () => true), "servidor apagado");
   check("Servidor apagado (sin red hacia la aplicaci\u00f3n)", true);
 
@@ -127,6 +131,8 @@ try {
   check("Sin conexi\u00f3n: la p\u00e1gina carga desde la cach\u00e9", offline.title === "MIDICoach · Pr\u00e1ctica de piano" && offline.play && offline.stage, JSON.stringify(offline));
   check("Sin conexi\u00f3n: el CSS se aplic\u00f3", offline.css !== "rgba(0, 0, 0, 0)" && offline.css !== "rgb(255, 255, 255)", offline.css);
 
+  check("Sin conexión: se recupera el teclado de 61 teclas al volver a abrir",
+    await evaluate("document.getElementById('keys').value === '61'"));
   await evaluate("document.getElementById('demo').click()");
   const song = await evaluate("document.getElementById('songInfo').textContent");
   check("Sin conexi\u00f3n: el JavaScript funciona (cargar la canci\u00f3n de prueba)", /pistas?/.test(song), song);
@@ -177,7 +183,7 @@ try {
 } catch (err) {
   check("Ejecuci\u00f3n de la verificaci\u00f3n", false, String(err?.message ?? err));
 } finally {
-  stopPreview();
+  await server?.close();
   browser?.kill();
   await sleep(500);
   try { rmSync(profile, { recursive: true, force: true }); } catch { /* el navegador puede tardar en soltar el perfil */ }

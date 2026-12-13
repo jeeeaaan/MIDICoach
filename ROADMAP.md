@@ -120,7 +120,20 @@ El resumen agrupa los fallos en intervalos de cuatro segundos y muestra hasta ci
 
 ## Comprobaciones antes de publicar
 
-- [ ] Ejecutar `npm run typecheck`, `npm test` y `npm run verify:practice`. Esta última orden también compila la aplicación.
-- [ ] Ejecutar `npm run verify:pwa` sobre esa compilación y verificar una actualización de la PWA instalada.
-- [ ] Revisar los tamaños de 25, 37, 49, 61, 76 y 88 teclas con un MIDI que exceda algún rango. Distinguir las pruebas simuladas de las realizadas con hardware.
-- [ ] Registrar los resultados de móvil, teclado MIDI y micrófono por separado. Dejar explícito cualquier caso pendiente antes de decidir la publicación.
+- [x] Ejecutar `npm run typecheck`, `npm test` y `npm run verify:practice`. Esta última orden también compila la aplicación.
+- [x] Ejecutar `npm run verify:pwa` sobre esa compilación y verificar una actualización de la PWA instalada.
+- [x] Revisar los tamaños de 25, 37, 49, 61, 76 y 88 teclas con un MIDI que exceda algún rango. Distinguir las pruebas simuladas de las realizadas con hardware.
+- [x] Registrar los resultados de móvil, teclado MIDI y micrófono por separado. Dejar explícito cualquier caso pendiente antes de decidir la publicación.
+
+### Revisión local del 13 de diciembre de 2026
+
+TypeScript y compilación correctos. Pasaron 204 pruebas unitarias, 123 comprobaciones de práctica y 24 de PWA. La actualización instalada se probó por separado en un origen local.
+
+| Recorrido | Resultado | Pendiente en dispositivos físicos |
+| --- | --- | --- |
+| Móvil emulado | En vertical a 360 × 740 se ve la barra inferior. A 740 × 360 la vista normal requiere desplazamiento. En pantalla completa se ven los controles y las teclas. Un toque simulado en Mi4 avanzó a 1 de 15 sin errores. | Girar el teléfono, probar acordes multitáctiles y escuchar sin red. |
+| MIDI simulado | Los seis tamaños conservaron ambos acordes graves. De las cuatro notas extremas se pudieron practicar dos en los teclados de 25 a 76 teclas y las cuatro en el de 88. Tras cambiar de pista o tamaño, los límites automáticos abarcan todas las notas tocables y se respeta el tramo manual. | Confirmar Do2 y Do7 con el piano de 61 teclas y practicar el bucle A–B. |
+| Micrófono simulado | Se verificaron la calibración, los acordes, la desconexión y la reanudación con muestras y señales de prueba. | Comparar ataques suaves y normales en el piano real. |
+| PWA instalada | En un perfil temporal de Chrome 156 se instaló la compilación de `e4e980b` y se solicitó la actualización mientras esperaba Mi4. La página avisó sin recargar. Al cerrar y reabrir sin servidor, MIDICoach recuperó las 61 teclas, el dedo 5 de la demo y la muestra de Do4. | Verificar el nombre del acceso directo y la actualización en el teléfono cuando se publique. |
+
+La primera reapertura sin red reveló que el navegador podía pedir los estilos y el código con cabeceras distintas de las usadas al guardarlos. La aplicación ahora busca esos archivos por la misma URL del precaché y recupera el HTML de la versión activa. También restaura el tamaño general del teclado al iniciar. El progreso de la práctica sigue siendo temporal y se pierde al cerrar la aplicación.

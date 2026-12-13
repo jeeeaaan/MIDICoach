@@ -74,7 +74,8 @@ async function navigate(req) {
   try {
     return await withTimeout(fetch(req), NAVIGATION_TIMEOUT_MS);
   } catch (err) {
-    const cached = await caches.match(scopeUrl("./"), { ignoreSearch: true });
+    const cache = await caches.open(APP_CACHE);
+    const cached = await cache.match(scopeUrl("./"));
     if (cached) return cached;
     throw err;
   }
@@ -82,11 +83,14 @@ async function navigate(req) {
 
 async function cacheFirst(cacheName, req) {
   const cache = await caches.open(cacheName);
-  const hit = await cache.match(req, { ignoreSearch: true });
+  // El precaché usa la URL sin cabeceras. Los módulos y estilos con crossorigin
+  // pueden añadir Origin y fallar con Vary: Origin en el primer arranque sin red.
+  const key = cacheName === APP_CACHE ? req.url : req;
+  const hit = await cache.match(key, { ignoreSearch: true });
   if (hit) return hit;
   const res = await fetch(req);
   // Solo respuestas completas: una 206 (parcial) dejaría un archivo cortado en la caché.
-  if (res.ok && res.status === 200) await cache.put(req, res.clone());
+  if (res.ok && res.status === 200) await cache.put(key, res.clone());
   return res;
 }
 

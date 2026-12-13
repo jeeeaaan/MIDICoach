@@ -319,7 +319,7 @@ els.volume.addEventListener("input", () => {
 
 // ---------- Rango del teclado y adaptación de octavas ----------
 
-let keyRange: KeyRange = DEFAULT_RANGE;
+let keyRange: KeyRange = loadRange(null) ?? DEFAULT_RANGE;
 let deviceName: string | null = null;
 
 function renderKeysSelect(): void {
@@ -351,17 +351,15 @@ function showAdaptation(report: AdaptationReport): void {
   const parts: string[] = [];
   if (report.adaptedNotes > 0) {
     const oct = report.maxOctaves === 1 ? "una octava" : `hasta ${report.maxOctaves} octavas`;
-    parts.push(
-      `${report.transposedParts === 1 ? "una parte" : `${report.transposedParts} partes`} ` +
-        `se transpuso completa (${oct}, ${report.adaptedNotes} notas) para caber en el rango`,
-    );
+    const count = report.adaptedNotes;
+    parts.push(`${count === 1 ? "se movió 1 nota" : `se movieron ${count} notas`} ${oct}`);
   }
   if (report.omittedNotes > 0) {
     parts.push(
       `${report.omittedNotes} de ${report.totalNotes} notas no caben y se omiten ` +
         (mode === "listen"
           ? "(se ven en rojo y siguen sonando con su altura original)"
-          : "(se ven en rojo, siguen sonando y no detienen la práctica)"),
+        : "(se ven en rojo y no detienen la práctica)"),
     );
   }
   const text = `Canción adaptada a tu teclado de ${describeRange(keyRange)}: ${parts.join("; ")}.`;

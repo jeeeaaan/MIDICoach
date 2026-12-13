@@ -268,6 +268,20 @@ describe("service worker: peticiones", () => {
     await assert.rejects(sw.request("https://app.test/", { mode: "navigate" })!);
   });
 
+  it("al abrir sin red usa el HTML de la versión activa aunque quede una caché anterior", async () => {
+    let online = true;
+    const sw = loadSw({ network: async () => {
+      if (!online) throw new TypeError("sin red");
+      return res(200, "actual");
+    } });
+    const old = await sw.caches.open("mipiano-app-anterior");
+    await old.put("https://app.test/", res(200, "anterior"));
+    await sw.lifecycle("install");
+    online = false;
+    const page = await sw.request("https://app.test/", { mode: "navigate" })!;
+    assert.equal(page.tag, "actual");
+  });
+
   it("archivos de la app: se sirven de la cach\u00e9 sin tocar la red", async () => {
     const sw = loadSw();
     await sw.lifecycle("install");

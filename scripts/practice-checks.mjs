@@ -245,13 +245,41 @@ export async function runPracticeChecks(frame, filename, log) {
   const tracks = el("tracks").querySelectorAll("input");
   tracks[1].click();
   tracks[0].click();
-  check(!el("adapt").hidden && el("adapt").textContent.includes("2 de 4 notas"),
-    "61 teclas indica las dos notas omitidas en la pista de extremos");
+  // Los selectores A y B deben ofrecer exactamente los grupos que se pueden tocar.
+  const ranges = [
+    [25, "Do3,Do4", 3], [37, "Do3,Do4", 3], [49, "Do2,Do3", 2],
+    [61, "Do2,Do7", 2], [76, "Do2,Do7", 2], [88, "Do1,Do2,Do7,Do8", 1],
+  ];
+  const groups = () => Array.from(el("practiceStart").options, o => o.text.split(" · ").at(-1)).join();
+  click("sectionChoice");
+  select("practiceScope", "section");
+  for (const [keys, notes] of ranges) {
+    select("keys", String(keys));
+    const notice = keys === 88 ? el("adapt").hidden :
+      !el("adapt").hidden && el("adapt").textContent.includes("2 de 4 notas");
+    check(groups() === notes && notice && el("practiceStart").selectedIndex === 0 &&
+      el("practiceEnd").selectedIndex === el("practiceEnd").options.length - 1,
+      keys + " teclas incluye todos los extremos tocables " + notes);
+  }
+  click("tracksChoice");
   tracks[0].click();
   tracks[1].click();
-  check(!el("adapt").hidden && el("adapt").textContent.includes("una octava") &&
-    el("practiceSpeed").value === "0.75", "61 teclas adapta la pista grave una octava al 75 %");
   click("sectionChoice");
+  for (const [keys, , octave] of ranges) {
+    select("keys", String(keys));
+    const first = "Do" + octave + " + Mi" + octave + " + Sol" + octave;
+    const second = "Sol" + octave + " + Si" + octave + " + Re" + (octave + 1);
+    check(groups() === first + "," + second && el("adapt").hidden === (keys === 88) &&
+      el("practiceStart").selectedIndex === 0 && el("practiceEnd").selectedIndex === 1,
+      keys + " teclas conserva los dos acordes completos desde Do" + octave);
+  }
+  select("practiceStart", el("practiceStart").options[1].value);
+  select("keys", "61");
+  check(el("practiceStart").selectedIndex === 1 && el("practiceEnd").selectedIndex === 1,
+    "Cambiar de teclado respeta el tramo elegido a mano");
+  select("practiceStart", el("practiceStart").options[0].value);
+  check(el("adapt").textContent.includes("una octava") && el("practiceSpeed").value === "0.75",
+    "61 teclas adapta la pista grave una octava al 75 %");
   select("practiceScope", "repeat");
   click("practiceOptionsTitle");
   click("play");

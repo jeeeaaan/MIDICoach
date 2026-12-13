@@ -11,6 +11,8 @@ export interface PracticeSectionSelection {
 
 export class PracticeSection {
   private groups: readonly NoteGroup[] = [];
+  // Hasta que se elija un pasaje, A y B siguen los extremos de las notas tocables.
+  private customBounds = false;
   private readonly mode: HTMLSelectElement;
   private readonly bounds: HTMLElement;
   private readonly start: HTMLSelectElement;
@@ -29,10 +31,12 @@ export class PracticeSection {
     this.end = end;
     mode.addEventListener("change", onChange);
     start.addEventListener("change", () => {
+      this.customBounds = true;
       if (start.selectedIndex > end.selectedIndex) end.selectedIndex = start.selectedIndex;
       onChange();
     });
     end.addEventListener("change", () => {
+      this.customBounds = true;
       if (end.selectedIndex < start.selectedIndex) start.selectedIndex = end.selectedIndex;
       onChange();
     });
@@ -41,6 +45,7 @@ export class PracticeSection {
   reset(): void {
     this.mode.value = "song";
     this.groups = [];
+    this.customBounds = false;
     this.start.replaceChildren();
     this.end.replaceChildren();
   }
@@ -51,6 +56,7 @@ export class PracticeSection {
       this.groups = session;
       this.updateBounds(session);
     }
+    this.customBounds = true;
     this.mode.value = "repeat";
     this.start.value = String(range.from);
     this.end.value = String(range.to);
@@ -79,8 +85,8 @@ export class PracticeSection {
   }
 
   private updateBounds(groups: readonly NoteGroup[]): void {
-    const from = this.start.value === "" ? -Infinity : Number(this.start.value);
-    const to = this.end.value === "" ? Infinity : Number(this.end.value);
+    const from = this.customBounds ? Number(this.start.value) : -Infinity;
+    const to = this.customBounds ? Number(this.end.value) : Infinity;
     const first = groups.findIndex((group) => group.time >= from);
     const last = groups.findLastIndex((group) => group.time <= to);
     const startOptions = document.createDocumentFragment();
