@@ -6,6 +6,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { preview } from "vite";
+import tone from "@tonejs/midi";
 import { runPracticeChecks } from "./practice-checks.mjs";
 
 const browserPath = [
@@ -18,6 +19,15 @@ const browserPath = [
 if (!browserPath) throw new Error("Indica el ejecutable de Chrome o Edge en BROWSER_PATH.");
 
 const midiPath = process.argv[2];
+const fixture = new tone.Midi();
+for (const [name, chords] of [
+  ["Acordes graves", [[24, 28, 31], [31, 35, 38]]],
+  ["Extremos", [[24], [36], [96], [108]]],
+]) {
+  const track = fixture.addTrack();
+  track.name = name;
+  chords.forEach((notes, i) => notes.forEach(midi => track.addNote({ midi, time: i * 0.6, duration: 0.4 })));
+}
 const midi = midiPath && await readFile(midiPath);
 const route = "/__practice-" + randomUUID();
 const profile = await mkdtemp(join(tmpdir(), "midicoach-practice-"));
@@ -32,6 +42,7 @@ try {
       name: "practice-checks",
       configurePreviewServer(app) {
         app.middlewares.use((req, res, next) => {
+          if (req.url === route + "/range") return res.end(fixture.toArray());
           if (req.url === route + "/song" && midi) return res.end(midi);
           if (req.url === route + "/result" && req.method === "POST") {
             let body = "";

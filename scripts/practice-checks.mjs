@@ -149,6 +149,46 @@ export async function runPracticeChecks(frame, filename, log) {
     el("errors").textContent === "1" && el("playLabel").textContent === "Pausar",
     "MIDI avanza en pantalla completa y Esc conserva la práctica y los errores");
   click("restart");
+  // Archivo local reproducible para el teclado Do2–Do7.
+  select("keys", "61");
+  select("practiceSpeed", "0.75");
+  const fileData = new (win().DataTransfer)();
+  const rangeBytes = await (await fetch(location.pathname + "/range")).arrayBuffer();
+  fileData.items.add(new (win().File)([rangeBytes], "rango.mid", { type: "audio/midi" }));
+  el("file").files = fileData.files;
+  el("file").dispatchEvent(new Event("change", { bubbles: true }));
+  await until(() => el("songInfo").textContent.includes("rango"), "Abrir MIDI de rango");
+  click("practiceOptionsTitle");
+  const tracks = el("tracks").querySelectorAll("input");
+  tracks[1].click();
+  tracks[0].click();
+  check(!el("adapt").hidden && el("adapt").textContent.includes("2 de 4 notas"),
+    "61 teclas indica las dos notas omitidas en la pista de extremos");
+  tracks[0].click();
+  tracks[1].click();
+  check(!el("adapt").hidden && el("adapt").textContent.includes("una octava") &&
+    el("practiceSpeed").value === "0.75", "61 teclas adapta la pista grave una octava al 75 %");
+  click("sectionChoice");
+  select("practiceScope", "repeat");
+  click("practiceOptionsTitle");
+  click("play");
+  for (let lap = 1; lap <= 3; lap++) {
+    await until(() => el("expected").textContent.includes("Do2") && el("state").textContent.includes("Esper"),
+      "Esperar el acorde A en vuelta " + lap);
+    if (lap === 1) playNote(61);
+    [36, 40, 43].forEach(playNote);
+    await until(() => el("expected").textContent.includes("Si2") && el("state").textContent.includes("Esper"),
+      "Esperar el acorde B en vuelta " + lap);
+    [43, 47, 50].forEach(playNote);
+    const totals = el("practiceReportTotals").textContent;
+    check(!el("practiceReport").hidden && totals.includes("Vueltas completas: " + lap) &&
+      totals.includes("Notas completadas: " + lap * 6) && totals.includes("Teclas equivocadas: 1"),
+      "El resumen acumula notas y conserva un solo error en vuelta " + lap);
+  }
+  click("restart");
+  select("practiceSpeed", "1");
+  select("keys", "88");
+  click("demo");
   // La muestra entra por MediaStream y atraviesa el mismo analizador que el micrófono físico.
   const ctx = new (win().AudioContext)();
   const destination = ctx.createMediaStreamDestination();

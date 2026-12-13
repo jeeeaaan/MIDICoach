@@ -131,7 +131,24 @@ try {
   const song = await evaluate("document.getElementById('songInfo').textContent");
   check("Sin conexi\u00f3n: el JavaScript funciona (cargar la canci\u00f3n de prueba)", /pistas?/.test(song), song);
 
+  const startMode = async mode => {
+    await evaluate(`(() => {
+      const selector = document.getElementById("mode");
+      selector.value = "${mode}";
+      selector.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await waitFor(() => evaluate("!document.getElementById('play').disabled"), "habilitar reproducción");
+    await evaluate("document.getElementById('play').click()");
+  };
+  await startMode("listen");
+  await waitFor(() => evaluate("Number(document.getElementById('seek').value) > 0"), "avanzar sin red");
+  check("Sin conexión: Escuchar avanza", true);
+  await evaluate("document.getElementById('play').click()");
+  await startMode("practice");
+  await waitFor(() => evaluate("document.getElementById('expected').textContent.includes('Mi4')"), "esperar Mi4");
+  check("Sin conexión: Practicar espera la primera nota", true);
   await evaluate("location.hash = '#ayuda'");
+  await waitFor(() => evaluate("!document.getElementById('help').hidden"), "abrir ayuda");
   check("Sin conexi\u00f3n: la ayuda se abre", (await evaluate("!document.getElementById('help').hidden")) === true);
 
   const sampleOffline = await evaluate("fetch('/samples/salamander/C4.mp3').then(async r => r.status + ':' + (await r.arrayBuffer()).byteLength)");
