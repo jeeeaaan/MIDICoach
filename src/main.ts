@@ -37,6 +37,7 @@ import { MidiInput } from "./midiInput";
 import type { StatusKind } from "./midiInput";
 import { noteName } from "./noteNames";
 import { PracticeReport } from "./practiceReport";
+import { setupLibrary, saveSession, type LibrarySong } from "./library";
 import { PracticeSection } from "./practiceSection";
 import { registerServiceWorker } from "./pwa";
 import { Stage } from "./stage";
@@ -172,6 +173,9 @@ let mode: AppMode = "practice";
 let engine: PracticeEngine | ListenEngine | null = null;
 let unsubscribe: (() => void) | null = null;
 let songRequest = 0;
+let currentMidi: LibrarySong | null = null;
+let currentSongId = "";
+let sessionId = "";
 let fingeringKey = "";
 let songFingering: SongFingering = readSongFingering(null, null, false);
 let fingerings = visibleFingering(songFingering);
@@ -204,7 +208,9 @@ function formatDuration(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-function loadSong(next: ParsedSong, songKey: string): void {
+function loadSong(next: ParsedSong, songKey: string, file?: { data: ArrayBuffer; fileName: string }): void {
+  currentSongId = songKey;
+  currentMidi = file ? { ...file, id: songKey, name: next.name, notes: next.totalNotes, savedAt: 0 } : null;
   stopFreePiano();
   if (!song) {
     $("songHeading").append($("songActions"));
@@ -581,26 +587,34 @@ function setMode(next: AppMode): void {
 
 els.mode.addEventListener("change", () => setMode(els.mode.value === "listen" ? "listen" : "practice"));
 
-async function openFile(file: File): Promise<void> {
+async function openFile(file: File): Promise<boolean> {
   const request = ++songRequest;
   if (!/\.midi?$/i.test(file.name)) {
     say("Selecciona un archivo con extensión .mid o .midi.", "error");
-    return;
+    return false;
   }
   try {
     const data = await file.arrayBuffer();
-    if (request !== songRequest) return;
+    if (request !== songRequest) return false;
     const parsed = parseMidi(data, file.name);
-    loadSong(parsed, midiFingeringKey(data));
+    loadSong(parsed, midiFingeringKey(data), { data, fileName: file.name });
     say(`Cargado: ${parsed.name}.`, "ok");
+    return true;
   } catch (err) {
-    if (request !== songRequest) return;
+    if (request !== songRequest) return false;
     say(
       err instanceof MidiParseError ? err.message : "No se pudo abrir el archivo seleccionado.",
       "error",
     );
+    return false;
   }
 }
+
+setupLibrary(() => {
+  setSettingsOpen(false);
+  stopFreePiano();
+  engine?.pause();
+}, () => currentMidi, openFile);
 
 els.file.addEventListener("change", () => {
   const file = els.file.files?.[0];
@@ -1400,6 +1414,7 @@ document.addEventListener("visibilitychange", () => {
 // ---------- Progreso y errores (RF-08) ----------
 
 function resetPracticeFeedback(): void {
+  sessionId = "";
   practiceReport.reset();
   $("laps").textContent = "0";
   els.practiceReport.hidden = true;
@@ -1421,6 +1436,13 @@ function passageLabel({ from, to }: { from: number; to: number }): string {
 function showPracticeReport(practice: PracticeEngine, scope: "song" | "section" | "repeat"): void {
   const { laps, completed, wrong, timeouts } = practiceReport;
   if (!completed && !wrong && !timeouts) return;
+  if (song) {
+    sessionId ||= crypto.randomUUID?.() ?? Date.now() + "-" + Math.random();
+    void saveSession({
+      id: sessionId, songId: currentSongId, name: song.name, date: Date.now(),
+      scope, completed, wrong, timeouts, laps,
+    }).catch(() => say("No se guardó el historial. Revisa el almacenamiento del navegador.", "info"));
+  }
   const range = practiceReport.reviewRange(practice.groups);
   const title = scope === "repeat" ? `${laps} ${laps === 1 ? "vuelta completa" : "vueltas completas"}`
     : scope === "song" ? "Terminaste la canción" : "Terminaste el tramo";

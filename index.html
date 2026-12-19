@@ -17,16 +17,23 @@
       <span id="offline" class="hint" role="status" hidden>Sin conexión</span>
 
       <div class="group tools">
+        <button id="libraryBtn" class="btn ghost" type="button" title="Biblioteca e historial" aria-label="Biblioteca e historial" aria-haspopup="dialog">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 4v16M9 4v16M14 5l5 15M3 20h18"/>
+          </svg>
+          <span>Biblioteca</span>
+        </button>
         <div class="settings-wrap">
           <button
             id="settingsBtn"
+            aria-label="Ajustes"
             class="btn ghost"
             type="button"
             aria-expanded="false"
             aria-controls="settings"
             title="Entrada, sonido y teclado"
           >
-            <span aria-hidden="true">⚙</span>&nbsp;Ajustes
+            <span aria-hidden="true">⚙</span><span class="tool-label">&nbsp;Ajustes</span>
           </button>
           <div id="settings" class="settings" role="dialog" aria-label="Ajustes" hidden>
             <div class="settings-heading">
@@ -86,11 +93,26 @@
           </div>
         </div>
         <a id="helpLink" class="btn help-btn" href="#ayuda" title="Guía de uso" aria-label="Ayuda">
-          <span aria-hidden="true">?</span>&nbsp;Ayuda
+          <span aria-hidden="true">?</span><span class="tool-label">&nbsp;Ayuda</span>
         </a>
       </div>
     </header>
 
+    <dialog id="library" aria-labelledby="libraryTitle">
+      <div class="library-head">
+        <h2 id="libraryTitle">Biblioteca</h2>
+        <form method="dialog"><button class="btn ghost" aria-label="Cerrar biblioteca" id="closeLibrary">×</button></form>
+      </div>
+      <div class="group">
+        <button type="button" id="songsBtn" class="btn" aria-pressed="true">Canciones</button>
+        <button type="button" id="historyBtn" class="btn" aria-pressed="false">Historial</button>
+      </div>
+      <p id="libraryHint" class="hint"></p>
+      <button id="saveSong" class="btn primary" type="button" hidden>Guardar MIDI actual</button>
+      <p id="libraryStatus" role="status"></p>
+      <ul id="libraryList"></ul>
+      <button id="clearHistory" class="btn ghost" type="button" hidden>Borrar historial</button>
+    </dialog>
     <div id="message" class="message" role="status" aria-live="polite" hidden></div>
 
     <section id="micBar" class="mic-bar" aria-label="Micrófono" hidden>
@@ -517,7 +539,7 @@
             <dt>¿Se envía mi archivo a algún servidor?</dt>
             <dd>El archivo se lee en tu navegador y se queda en tu dispositivo.</dd>
             <dt>¿Qué se guarda en este navegador?</dt>
-            <dd>El rango de cada piano calibrado y la digitación por canción. Abre de nuevo el mismo archivo MIDI de tu equipo para recuperar sus asignaciones. El progreso y el resumen duran hasta que recargas o cierras la aplicación.</dd>
+            <dd>Se guardan el rango del teclado, la digitación y los resúmenes de práctica. Para conservar una canción, abre tu MIDI y elige <em>Biblioteca → Guardar MIDI actual</em>. En <em>Historial</em> puedes revisar o borrar los resúmenes. Quitar un MIDI conserva su historial y digitación. Si borras los datos del sitio perderás lo guardado. Conserva tus archivos originales.</dd>
           </dl>
         </details>
 

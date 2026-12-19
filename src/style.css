@@ -173,6 +173,43 @@ a.btn {
   margin-left: auto;
 }
 
+#libraryBtn { gap: 6px; }
+@media (max-width: 540px) {
+  .tools .btn { min-width: 44px; padding-inline: 8px; }
+  .tools .tool-label { display: none; }
+}
+@media (max-width: 390px) {
+  #libraryBtn span { display: none; }
+}
+#library {
+  width: min(480px, 94vw);
+  max-height: 88dvh;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 0 18px 16px;
+  overflow-wrap: anywhere;
+}
+#library::backdrop { background: #030712ba; }
+.library-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  padding: 12px 0;
+}
+.library-head h2 { font-size: 20px; margin: 0; }
+#library .btn { min-height: 44px; }
+#library [aria-pressed] { flex: 1; }
+#library [aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+#libraryList { list-style: none; padding: 0; }
+#libraryList li { padding: 12px 0; border-top: 1px solid var(--line); }
+#libraryList small { display: block; color: var(--muted); margin: 4px 0 8px; }
+#libraryStatus:empty { margin: 0; }
+
 .help-btn {
   background: transparent;
 }

@@ -1,5 +1,7 @@
 # MIDICoach · Roadmap de práctica
 
+El siguiente ciclo está en [Roadmap 2 · Biblioteca e historial](ROADMAP-2.md).
+
 Propuesta del 12 de diciembre de 2026 · Base del rediseño en `e4e980b`
 
 **Objetivo** — Que una persona pueda abrir una canción, tocarla y volver directamente a la parte que le costó. Mantener la app gratuita, sencilla y útil sin conexión, con las notas y el teclado como protagonistas.

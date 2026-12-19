@@ -4,6 +4,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { preview } from "vite";
+import tone from "@tonejs/midi";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -113,6 +114,21 @@ try {
     keys.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
 
+  const midi = new tone.Midi();
+  midi.addTrack().addNote({ midi: 60, time: 0, duration: 1 });
+  await evaluate(`(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array([${midi.toArray().join(",")}])], "local.mid"));
+    const picker = document.getElementById("file");
+    picker.files = transfer.files;
+    picker.dispatchEvent(new Event("change"));
+  })()`);
+  await waitFor(() => evaluate("document.getElementById('songInfo').textContent.includes('local')"), "abrir MIDI local");
+  await evaluate("document.getElementById('libraryBtn').click()");
+  await waitFor(() => evaluate("!document.getElementById('saveSong').hidden"), "ofrecer guardado");
+  await evaluate("document.getElementById('saveSong').click()");
+  await waitFor(() => evaluate("document.querySelectorAll('#libraryList li').length === 1"), "guardar MIDI");
+
   // Muestra bajo demanda
   const sampleOnline = await evaluate("fetch('/samples/salamander/C4.mp3').then(async r => r.status + ':' + (await r.arrayBuffer()).byteLength)");
   check("Una muestra se descarga bajo demanda", sampleOnline.startsWith("200:"), sampleOnline);
@@ -133,6 +149,12 @@ try {
 
   check("Sin conexión: se recupera el teclado de 61 teclas al volver a abrir",
     await evaluate("document.getElementById('keys').value === '61'"));
+  await evaluate("document.getElementById('libraryBtn').click()");
+  await waitFor(() => evaluate("!!document.querySelector('#libraryList button')"), "leer biblioteca sin red");
+  await evaluate("document.querySelector('#libraryList button').click()");
+  await waitFor(() => evaluate("!document.getElementById('library').open"), "abrir copia sin conexión");
+  check("Sin conexión: la biblioteca recupera el MIDI tras cerrar la página",
+    await evaluate("document.getElementById('songInfo').textContent.includes('local')"));
   await evaluate("document.getElementById('demo').click()");
   const song = await evaluate("document.getElementById('songInfo').textContent");
   check("Sin conexi\u00f3n: el JavaScript funciona (cargar la canci\u00f3n de prueba)", /pistas?/.test(song), song);

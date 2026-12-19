@@ -241,6 +241,12 @@ export async function runPracticeChecks(frame, filename, log) {
   el("file").files = fileData.files;
   el("file").dispatchEvent(new Event("change", { bubbles: true }));
   await until(() => el("songInfo").textContent.includes("rango"), "Abrir MIDI de rango");
+  click("libraryBtn");
+  await until(() => !el("saveSong").hidden, "Ofrecer guardar el MIDI");
+  click("saveSong");
+  await until(() => el("libraryList").children.length === 1, "Guardar la canción localmente");
+  check(el("saveSong").hidden, "La biblioteca evita duplicar el mismo MIDI");
+  click("closeLibrary");
   click("practiceOptionsTitle");
   const tracks = el("tracks").querySelectorAll("input");
   tracks[1].click();
@@ -672,6 +678,33 @@ export async function runPracticeChecks(frame, filename, log) {
     frame.addEventListener("load", resolve, { once: true });
     win().location.reload();
   });
+  frame.style.width = "320px";
+  click("libraryBtn");
+  await until(() => el("libraryList").children.length === 1, "Recuperar biblioteca tras recargar");
+  check(el("library").scrollWidth <= el("library").clientWidth, "La biblioteca cabe en 320 px");
+  click("historyBtn");
+  await until(() => !el("clearHistory").hidden, "Leer historial tras recargar");
+  const loops = Array.from(el("libraryList").children).filter(li => li.textContent.includes("Repetición") &&
+    li.textContent.includes("rango"));
+  check(loops.length === 1 && loops[0].textContent.includes("Notas 21"),
+    "El historial conserva una sesión acumulada al pausar dos veces el bucle");
+  loops[0].querySelector("button").click();
+  await until(() => !el("library").open && el("songInfo").textContent.includes("rango"), "Abrir desde historial");
+  click("libraryBtn");
+  await until(() => el("libraryList").children.length === 1 && el("clearHistory").hidden, "Ver copia guardada");
+  const originalConfirm = win().confirm;
+  win().confirm = () => true;
+  el("libraryList").querySelectorAll("button")[1].click();
+  await until(() => !el("saveSong").hidden, "Quitar copia local");
+  click("historyBtn");
+  await until(() => !el("clearHistory").hidden, "Recuperar historial independiente");
+  check(el("libraryList").textContent.includes("rango") && !el("libraryList").querySelector("button"),
+    "Quitar la copia conserva el historial sin enlaces rotos");
+  click("clearHistory");
+  await until(() => el("libraryStatus").textContent.includes("Todavía"), "Borrar historial");
+  win().confirm = originalConfirm;
+  click("closeLibrary");
+  frame.style.cssText = originalStyle;
   click("demo");
   editor();
   for (const [index, expected] of [[0, "2"], [1, "3"], [6, ""], [11, "2"], [12, ""]]) {
