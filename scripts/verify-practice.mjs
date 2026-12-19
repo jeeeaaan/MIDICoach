@@ -80,7 +80,7 @@ try {
     new Promise((_, reject) => {
       browser.once("error", reject);
       browser.once("exit", code => reject(new Error("El navegador se cerró antes de terminar: " + code + "\n" + diagnostics)));
-      timeout = setTimeout(() => reject(new Error("El navegador no entregó resultados en 60 segundos.\n" + diagnostics)), 60000);
+      timeout = setTimeout(() => reject(new Error("El navegador no entregó resultados en 90 segundos.\n" + diagnostics)), 90000);
     }),
   ]);
   const checks = JSON.parse(body);

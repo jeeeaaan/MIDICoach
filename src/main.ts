@@ -37,6 +37,7 @@ import { MidiInput } from "./midiInput";
 import type { StatusKind } from "./midiInput";
 import { noteName } from "./noteNames";
 import { PracticeReport } from "./practiceReport";
+import { readPoint, writePoint, type ResumePoint } from "./resume";
 import { setupLibrary, saveSession, type LibrarySong } from "./library";
 import { PracticeSection } from "./practiceSection";
 import { registerServiceWorker } from "./pwa";
@@ -176,6 +177,9 @@ let songRequest = 0;
 let currentMidi: LibrarySong | null = null;
 let currentSongId = "";
 let sessionId = "";
+const resumePrompt = $("resumePrompt");
+let storageWarning = false;
+let checkpoint: (() => void) | null = null;
 let fingeringKey = "";
 let songFingering: SongFingering = readSongFingering(null, null, false);
 let fingerings = visibleFingering(songFingering);
@@ -243,7 +247,47 @@ function loadSong(next: ParsedSong, songKey: string, file?: { data: ArrayBuffer;
   renderSongInfo();
   renderTracks();
   rebuildEngine();
+  offerResume();
 }
+
+function offerResume(): void {
+  const point = readPoint(currentSongId);
+  resumePrompt.hidden = !point || mode !== "practice";
+  if (!point) return;
+  const part = point.section ? (point.section.repeat ? "Repetición" : "Tramo") : "Canción";
+  $("resumeDetails").textContent = `Última práctica · ${formatDuration(point.time)} · ${part} · ${point.rate * 100} %`;
+}
+
+function persistPoint(point: ResumePoint | null): void {
+  if (!writePoint(currentSongId, point) && !storageWarning) {
+    storageWarning = true;
+    say("No se pudo actualizar el punto de práctica. Revisa el almacenamiento del navegador.", "info");
+  }
+}
+
+$("continuePractice").addEventListener("click", () => {
+  const point = readPoint(currentSongId);
+  if (!song || !point || !point.tracks.every(id => song?.tracks.some(t => t.index === id))) {
+    resumePrompt.hidden = true;
+    say("El punto guardado ya no está disponible.", "info");
+    return;
+  }
+  selectedTracks.clear();
+  for (const track of point.tracks) selectedTracks.add(track);
+  practiceRate = point.rate;
+  els.practiceSpeed.value = String(point.rate);
+  practiceSection.reset();
+  els.practiceCountIn.checked = point.countIn;
+  renderTracks();
+  buildSession(point);
+  setOptionsOpen(false);
+  els.play.focus();
+});
+
+$("startFresh").addEventListener("click", () => {
+  restartSession();
+  els.play.focus();
+});
 
 // ---------- Audio de la canción ----------
 
@@ -343,10 +387,14 @@ function renderKeysSelect(): void {
 }
 
 function setRange(range: KeyRange, persist: boolean): void {
+  const offered = !resumePrompt.hidden;
+  const active = engine instanceof PracticeEngine && ["paused", "running", "waiting"].includes(engine.getSnapshot().state);
+  const point = active ? readPoint(currentSongId) : null;
   keyRange = range;
   if (persist) saveRange(deviceName, range);
   renderKeysSelect();
-  rebuildEngine();
+  buildSession(point ?? undefined);
+  if (offered) offerResume();
 }
 
 function showAdaptation(report: AdaptationReport): void {
@@ -465,6 +513,12 @@ function renderTracks(): void {
 }
 
 function rebuildEngine(): void {
+  buildSession();
+}
+
+function buildSession(point?: ResumePoint): void {
+  checkpoint = null;
+  resumePrompt.hidden = true;
   closeFingeringEditor();
   resetPracticeFeedback();
   unsubscribe?.();
@@ -484,7 +538,7 @@ function rebuildEngine(): void {
   }
   showAdaptation(report);
 
-  const section = mode === "practice" ? practiceSection.select(notes) : null;
+  const section = mode === "practice" ? practiceSection.select(notes, point?.section) : null;
   $("clearSection").hidden = !section;
   $("lapStat").hidden = !section?.repeat;
   const sessionNotes = section?.notes ?? notes;
@@ -503,6 +557,29 @@ function rebuildEngine(): void {
     });
     practice.setRate(practiceRate);
     practice.setSequentialChord(inputMode === "mic" && els.micSequential.checked);
+    if (point) {
+      if (practice.restorePaused(point.time, point.errors)) {
+        practiceReport.restore(point.report);
+        sessionId = point.sessionId;
+        $("laps").textContent = String(practiceReport.laps);
+        audio.seek(practice.getSnapshot().time);
+      } else {
+        say("No hay notas disponibles en este rango. Prueba otro teclado.", "info");
+      }
+    }
+    checkpoint = () => {
+      const snap = practice.getSnapshot();
+      if (snap.state === "idle" || snap.state === "finished") return;
+      const group = snap.currentGroup ?? (section?.repeat ? practice.groups[0] : null);
+      if (!group) return;
+      sessionId ||= crypto.randomUUID?.() ?? Date.now() + "-" + Math.random();
+      persistPoint({
+        time: group.time, errors: snap.currentGroup ? snap.errors : 0,
+        tracks: [...selectedTracks], rate: practiceRate, sessionId,
+        countIn: els.practiceCountIn.checked, report: practiceReport.snapshot(),
+        section: section ? { from: section.from, to: section.to, repeat: section.repeat } : undefined,
+      });
+    };
     next = practice;
     audio.setUserPrograms([...selectedTracks].map((i) => programByTrack.get(i) ?? 0));
     const backing = buildBacking(sessionOmitted);
@@ -513,6 +590,9 @@ function rebuildEngine(): void {
         practiceReport.laps++;
         $("laps").textContent = String(practiceReport.laps);
       }
+      if (ev.type === "finished") persistPoint(null);
+      else if (ev.type === "groupCompleted" || ev.type === "wrongNote" || ev.type === "chordWindowExpired" ||
+        (ev.type === "stateChange" && (ev.previous === "idle" || ev.state === "paused"))) checkpoint?.();
       if (ev.type === "stateChange" && section?.repeat) {
         if (ev.state === "paused") showPracticeReport(practice, "repeat");
         else els.practiceReport.hidden = true;
@@ -582,6 +662,7 @@ function setMode(next: AppMode): void {
   wrongUntil.clear();
   updateModeControls();
   rebuildEngine();
+  if (song && mode === "practice") offerResume();
   updateAudioControls();
 }
 
@@ -1221,7 +1302,7 @@ const midiInput = new MidiInput({
     if (name !== deviceName) {
       deviceName = name;
       const saved = name ? loadRange(name) : null;
-      if (saved) setRange(saved, false);
+      if (saved && (saved.lo !== keyRange.lo || saved.hi !== keyRange.hi)) setRange(saved, false);
     }
   },
 });
@@ -1286,9 +1367,12 @@ els.play.addEventListener("click", () => {
 els.practiceSpeed.addEventListener("change", () => {
   practiceRate = Number(els.practiceSpeed.value);
   if (engine instanceof PracticeEngine) engine.setRate(practiceRate);
+  checkpoint?.();
 });
 els.practiceCountIn.addEventListener("change", rebuildEngine);
 function restartSession(): void {
+  if (mode === "practice") persistPoint(null);
+  resumePrompt.hidden = true;
   closeFingeringEditor();
   resetPracticeFeedback();
   engine?.reset();
@@ -1311,7 +1395,10 @@ els.seek.addEventListener("input", () => {
 function togglePlay(): void {
   if (!engine || editingNote || mic.calibrating || (inputMode === "mic" && !mic.active)) return;
   const state = engine.getSnapshot().state;
-  if (state === "idle") engine.start();
+  if (state === "idle") {
+    resumePrompt.hidden = true;
+    engine.start();
+  }
   else if (state === "running" || state === "waiting") engine.pause();
   else if (state === "paused") engine.resume();
 }

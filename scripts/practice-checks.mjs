@@ -248,7 +248,7 @@ export async function runPracticeChecks(frame, filename, log) {
   check(el("saveSong").hidden, "La biblioteca evita duplicar el mismo MIDI");
   click("closeLibrary");
   click("practiceOptionsTitle");
-  const tracks = el("tracks").querySelectorAll("input");
+  let tracks = el("tracks").querySelectorAll("input");
   tracks[1].click();
   tracks[0].click();
   // Los selectores A y B deben ofrecer exactamente los grupos que se pueden tocar.
@@ -311,6 +311,37 @@ export async function runPracticeChecks(frame, filename, log) {
   [36, 40, 43].forEach(playNote);
   click("play");
   check(el("practiceReportTitle").textContent.includes("21 notas"), "La pausa incluye el acorde de la vuelta parcial");
+  click("play");
+  await until(() => el("expected").textContent.includes("Si2") && el("state").textContent.includes("Esper"),
+    "Esperar el acorde pendiente antes de recargar");
+  playNote(43);
+  await new Promise(resolve => {
+    frame.addEventListener("load", resolve, { once: true });
+    win().location.reload();
+  });
+  select("keys", "61");
+  click("libraryBtn");
+  await until(() => el("libraryList").querySelector("button"), "Localizar el MIDI tras recargar");
+  el("libraryList").querySelector("button").click();
+  await until(() => !el("library").open && !el("resumePrompt").hidden, "Ofrecer continuar");
+  click("continuePractice");
+  await until(() => el("state").textContent === "En pausa", "Restaurar en pausa");
+  tracks = el("tracks").querySelectorAll("input");
+  check(el("done").textContent === "3 / 6" && el("laps").textContent === "3" &&
+    el("practiceSpeed").value === "0.75" && el("practiceScope").value === "repeat" &&
+    tracks[0].checked && !tracks[1].checked, "Continuar conserva el tramo, las pistas, la velocidad y las vueltas");
+  const previousHandler = input.onmidimessage;
+  Object.defineProperty(win().navigator, "requestMIDIAccess", {
+    value: async () => ({ inputs: new Map([[input.id, input]]) }),
+  });
+  click("connect");
+  await until(() => input.onmidimessage !== previousHandler && typeof input.onmidimessage === "function", "Reconectar MIDI");
+  click("play");
+  await until(() => el("expected").textContent === "Sol2 · Si2 · Re3", "Recuperar acorde completo");
+  click("play");
+  check(el("practiceReportTitle").textContent.includes("21 notas") &&
+    el("practiceReportTotals").textContent.includes("Acordes fuera de tiempo: 0"),
+    "El acorde interrumpido no suma errores ni notas al reanudar");
   click("reviewPassage");
   check(el("keys").value === "61" && el("practiceSpeed").value === "0.75" && tracks[0].checked &&
     !tracks[1].checked && el("practiceStart").selectedIndex === 0 && el("practiceEnd").selectedIndex === 1,
@@ -451,12 +482,12 @@ export async function runPracticeChecks(frame, filename, log) {
     frame.style.width = "360px";
     frame.style.height = "740px";
     click("micFeedback");
-    await until(() => !help.hidden && el("ayuda-microfono").open, "Abrir la ayuda desde el aviso del micrófono");
+    await until(() => !el("help").hidden && el("ayuda-microfono").open, "Abrir la ayuda desde el aviso del micrófono");
     const micTopic = el("ayuda-microfono").getBoundingClientRect();
     check(micTopic.top >= el("helpBack").getBoundingClientRect().bottom && micTopic.top < 740 &&
       el("ayuda-microfono").textContent.includes("Reconectar"), "El aviso abre las soluciones del micrófono");
     click("helpBack");
-    await until(() => help.hidden, "Volver de la ayuda del micrófono");
+    await until(() => el("help").hidden, "Volver de la ayuda del micrófono");
     check(frame.contentDocument.activeElement === el("micRetry"), "La ayuda devuelve el foco a Reconectar");
     frame.style.cssText = originalStyle;
     click("micRetry");

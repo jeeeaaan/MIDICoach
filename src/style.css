@@ -704,6 +704,10 @@ input[type="range"] {
   gap: 8px 14px;
 }
 
+#resumePrompt { margin-top: 8px; font-size: 14px; }
+#resumeDetails { flex: 1 1 190px; color: var(--muted); }
+#resumePrompt .btn { min-height: 44px; }
+
 .song-heading .song-info {
   flex: 1 1 min(290px, calc(100% - 58px));
   margin: 0;

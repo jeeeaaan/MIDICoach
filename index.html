@@ -165,6 +165,11 @@
         <button id="clearSection" class="btn ghost" type="button" hidden>Tramo A–B · Quitar</button>
       </div>
       <p id="adapt" class="adapt" hidden></p>
+      <div id="resumePrompt" class="group" hidden>
+        <span id="resumeDetails"></span>
+        <button id="continuePractice" type="button" class="btn primary">Continuar</button>
+        <button id="startFresh" type="button" class="btn ghost">Desde el inicio</button>
+      </div>
     </section>
 
     <main class="stage" id="stageView">
@@ -499,6 +504,8 @@
           <dl class="help-list">
             <dt>Iniciar, Pausar y Reanudar</dt>
             <dd>Controlan la canción. También puedes usar la barra espaciadora cuando el foco esté fuera de los controles. Al cambiar de pestaña o abrir la ayuda, la canción se pausa.</dd>
+            <dt>Continuar una práctica</dt>
+            <dd>Al abrir la misma canción, elige <em>Continuar</em> para recuperar las pistas, velocidad y tramo. Pulsa <em>Reanudar</em> y toca el acorde pendiente completo. Si falta la copia, vuelve a abrir el MIDI original. <em>Desde el inicio</em> descarta ese punto sin borrar el historial.</dd>
             <dt>Reiniciar</dt>
             <dd>Vuelve al inicio de la canción o del tramo y borra el progreso, los errores y el resumen de esta práctica.</dd>
             <dt>Pantalla completa</dt>

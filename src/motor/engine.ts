@@ -82,6 +82,21 @@ export class PracticeEngine {
 
   // ---- Controles de sesión (RF-07) ----
 
+  /** Sitúa un motor nuevo en el siguiente grupo tocable, sin emitir aciertos ni pausas. */
+  restorePaused(time: number, errors: number): boolean {
+    if (this.state !== "idle" || !this.groups.length || !Number.isFinite(time)) return false;
+    const index = this.groups.findIndex(group => group.time >= time - 1e-9);
+    this.index = index < 0 ? this.groups.length - 1 : index;
+    this.completedNotes = this.groups.slice(0, this.index).reduce((n, g) => n + g.notes.length, 0);
+    this.errors = errors;
+    const target = this.groups[this.index].time;
+    this.clock.setCeiling(target);
+    this.clock.seek(target);
+    this.stateBeforePause = "waiting";
+    this.state = "paused";
+    return true;
+  }
+
   start(): void {
     if (this.state !== "idle") return;
     if (this.groups.length === 0) {

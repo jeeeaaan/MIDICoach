@@ -62,7 +62,13 @@ export class PracticeSection {
     this.end.value = String(range.to);
   }
 
-  select(notes: readonly NoteEvent[]): PracticeSectionSelection | null {
+  select(notes: readonly NoteEvent[], saved?: { from: number; to: number; repeat: boolean }): PracticeSectionSelection | null {
+    if (saved && notes.length) {
+      this.mode.value = saved.repeat ? "repeat" : "section";
+      this.groups = groupNotes(notes);
+      this.updateBounds(this.groups, saved);
+      this.customBounds = true;
+    }
     this.mode.disabled = notes.length === 0;
     this.bounds.hidden = this.mode.value === "song" || notes.length === 0;
     if (this.bounds.hidden) return null;
@@ -84,9 +90,9 @@ export class PracticeSection {
     };
   }
 
-  private updateBounds(groups: readonly NoteGroup[]): void {
-    const from = this.customBounds ? Number(this.start.value) : -Infinity;
-    const to = this.customBounds ? Number(this.end.value) : Infinity;
+  private updateBounds(groups: readonly NoteGroup[], saved?: { from: number; to: number }): void {
+    const from = saved?.from ?? (this.customBounds ? Number(this.start.value) : -Infinity);
+    const to = saved?.to ?? (this.customBounds ? Number(this.end.value) : Infinity);
     const first = groups.findIndex((group) => group.time >= from);
     const last = groups.findLastIndex((group) => group.time <= to);
     const startOptions = document.createDocumentFragment();

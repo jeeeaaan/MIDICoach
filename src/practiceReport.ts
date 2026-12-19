@@ -16,6 +16,20 @@ export class PracticeReport {
   wrong = 0;
   timeouts = 0;
 
+  snapshot() {
+    return { laps: this.laps, completed: this.completed, wrong: this.wrong, timeouts: this.timeouts,
+      passages: Array.from(this.passages.values(), p => ({ ...p })) };
+  }
+
+  restore(data: ReturnType<PracticeReport["snapshot"]>): void {
+    this.reset();
+    this.laps = data.laps;
+    this.completed = data.completed;
+    this.wrong = data.wrong;
+    this.timeouts = data.timeouts;
+    for (const p of data.passages) this.passages.set(Math.floor(p.from / PASSAGE_SECONDS), { ...p });
+  }
+
   record(event: EngineEvent): void {
     if (event.type === "groupCompleted") this.completed += event.group.notes.length;
     if (event.type !== "wrongNote" && event.type !== "chordWindowExpired") return;

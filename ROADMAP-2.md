@@ -26,11 +26,13 @@ El [primer roadmap](ROADMAP.md) recoge el rediseño y las pruebas de la PWA. Est
 
 ## 3. Continuar donde lo dejé
 
-- [ ] Guardar por canción la última posición, pistas, velocidad y tramo. Separar este punto de continuación del historial de resultados.
-- [ ] Ofrecer **Continuar** y **Desde el inicio**. Reanudar en pausa y al comienzo de un acorde completo.
-- [ ] Si cambia el rango, adaptar las notas antes de recuperar el punto. Si falta el MIDI, permitir elegir el original.
+- [x] Guardar por canción la última posición, pistas, velocidad y tramo. Separar este punto de continuación del historial de resultados.
+- [x] Ofrecer **Continuar** y **Desde el inicio**. Reanudar en pausa y al comienzo de un acorde completo.
+- [x] Si cambia el rango, adaptar las notas antes de recuperar el punto. Si falta el MIDI, permitir elegir el original.
 
 **Prueba de uso** — Cerrar a mitad de un acorde y volver a abrir en un teclado de 61 teclas. Continuar sin sumar errores ni duplicar el resumen.
+
+El punto se guarda en este navegador al iniciar, completar un grupo, cambiar de velocidad, cometer un error o pausar. Si faltan teclas se busca el siguiente grupo tocable o el último disponible. Al terminar, reiniciar o elegir **Desde el inicio** se elimina el punto de esa canción. **Escuchar** no lo reemplaza.
 
 ## 4. Respaldo y control de los datos
 

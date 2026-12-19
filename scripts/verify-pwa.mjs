@@ -116,18 +116,22 @@ try {
 
   const midi = new tone.Midi();
   midi.addTrack().addNote({ midi: 60, time: 0, duration: 1 });
-  await evaluate(`(() => {
+  const openOriginal = name => evaluate(`(() => {
     const transfer = new DataTransfer();
-    transfer.items.add(new File([new Uint8Array([${midi.toArray().join(",")}])], "local.mid"));
+    transfer.items.add(new File([new Uint8Array([${midi.toArray().join(",")}])], ${JSON.stringify(name)}));
     const picker = document.getElementById("file");
     picker.files = transfer.files;
     picker.dispatchEvent(new Event("change"));
   })()`);
+  await openOriginal("local.mid");
   await waitFor(() => evaluate("document.getElementById('songInfo').textContent.includes('local')"), "abrir MIDI local");
   await evaluate("document.getElementById('libraryBtn').click()");
   await waitFor(() => evaluate("!document.getElementById('saveSong').hidden"), "ofrecer guardado");
   await evaluate("document.getElementById('saveSong').click()");
   await waitFor(() => evaluate("document.querySelectorAll('#libraryList li').length === 1"), "guardar MIDI");
+  await evaluate("document.getElementById('closeLibrary').click()");
+  await evaluate("document.getElementById('play').click()");
+  await waitFor(() => evaluate("document.getElementById('state').textContent.includes('Esper')"), "guardar punto de práctica");
 
   // Muestra bajo demanda
   const sampleOnline = await evaluate("fetch('/samples/salamander/C4.mp3').then(async r => r.status + ':' + (await r.arrayBuffer()).byteLength)");
@@ -155,6 +159,17 @@ try {
   await waitFor(() => evaluate("!document.getElementById('library').open"), "abrir copia sin conexión");
   check("Sin conexión: la biblioteca recupera el MIDI tras cerrar la página",
     await evaluate("document.getElementById('songInfo').textContent.includes('local')"));
+  check("Sin conexión: se ofrece continuar", await evaluate("!document.getElementById('resumePrompt').hidden"));
+  await evaluate("document.getElementById('continuePractice').click()");
+  await waitFor(() => evaluate("document.getElementById('playLabel').textContent === 'Reanudar'"), "continuar en pausa");
+  check("Sin conexión: continuar no inicia la reproducción", await evaluate("document.getElementById('state').textContent === 'En pausa'"));
+  await openOriginal("renombrado.mid");
+  await waitFor(() => evaluate("document.getElementById('songInfo').textContent.includes('renombrado')"), "volver a elegir el original");
+  check("El archivo renombrado recupera el mismo punto", await evaluate("!document.getElementById('resumePrompt').hidden"));
+  await evaluate("document.getElementById('startFresh').click()");
+  await openOriginal("original.mid");
+  await waitFor(() => evaluate("document.getElementById('songInfo').textContent.includes('original')"), "volver a abrir desde el inicio");
+  check("Desde el inicio descarta el punto de continuación", await evaluate("document.getElementById('resumePrompt').hidden"));
   await evaluate("document.getElementById('demo').click()");
   const song = await evaluate("document.getElementById('songInfo').textContent");
   check("Sin conexi\u00f3n: el JavaScript funciona (cargar la canci\u00f3n de prueba)", /pistas?/.test(song), song);

@@ -15,6 +15,40 @@ function fakeTime() {
   };
 }
 
+describe("Continuar una práctica", () => {
+  it("restaura el acorde pendiente en pausa sin contar notas parciales ni emitir eventos", () => {
+    const time = fakeTime();
+    const engine = new PracticeEngine([n(60, 0), n(64, 2), n(67, 2)], { now: time.now });
+    const events: EngineEvent[] = [];
+    engine.subscribe(event => events.push(event));
+    assert.ok(engine.restorePaused(2, 1));
+    time.advance(5000);
+    engine.noteOn(64);
+    assert.deepEqual(events, []);
+    const snap = engine.getSnapshot();
+    assert.equal(snap.state, "paused");
+    assert.equal(snap.time, 2);
+    assert.equal(snap.completedNotes, 1);
+    assert.equal(snap.errors, 1);
+    assert.deepEqual(snap.pendingMidis, [64, 67]);
+    engine.resume();
+    engine.noteOn(67);
+    engine.noteOn(64);
+    assert.equal(engine.getSnapshot().state, "finished");
+    assert.equal(engine.getSnapshot().completedNotes, 3);
+  });
+
+  it("busca la siguiente nota tocable si cambia el rango y admite reiniciar", () => {
+    const engine = new PracticeEngine([n(48, 1), n(52, 4)]);
+    assert.ok(engine.restorePaused(2, 0));
+    assert.equal(engine.getSnapshot().time, 4);
+    engine.reset();
+    assert.equal(engine.getSnapshot().completedNotes, 0);
+    assert.equal(engine.getSnapshot().groupIndex, 0);
+    assert.equal(new PracticeEngine([]).restorePaused(1, 0), false);
+  });
+});
+
 describe("Acordes nota por nota", () => {
   it("al volver a la entrada simultánea se descartan aciertos parciales y vuelve el límite de tiempo", () => {
     const time = fakeTime();
