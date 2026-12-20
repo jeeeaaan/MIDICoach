@@ -1,76 +1,12 @@
-export interface SongInfo {
-  id: string;
-  name: string;
-  fileName: string;
-  notes: number;
-  savedAt: number;
-}
-
-export interface LibrarySong extends SongInfo {
-  data: ArrayBuffer;
-}
-
-export interface Session {
-  id: string;
-  songId: string;
-  name: string;
-  date: number;
-  scope: "song" | "section" | "repeat";
-  completed: number;
-  wrong: number;
-  timeouts: number;
-  laps: number;
-}
-
-// Separar los archivos evita leer todos los MIDI al mostrar la lista.
-async function transaction<T>(stores: string[], mode: IDBTransactionMode, run: (tx: IDBTransaction) => IDBRequest<T>): Promise<T> {
-  const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const open = indexedDB.open("midicoach", 1);
-    open.onupgradeneeded = () => {
-      for (const name of ["songs", "files", "sessions"]) open.result.createObjectStore(name);
-    };
-    open.onsuccess = () => resolve(open.result);
-    open.onerror = () => reject(open.error);
-  });
-  try {
-    return await new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(stores, mode);
-      tx.onabort = () => reject(tx.error);
-      try {
-        const request = run(tx);
-        tx.oncomplete = () => resolve(request.result);
-      } catch (error) {
-        tx.abort();
-        reject(error);
-      }
-    });
-  } finally {
-    db.close();
-  }
-}
-
-export function saveSession(session: Session) {
-  return transaction(["sessions"], "readwrite", tx => tx.objectStore("sessions").put(session, session.id));
-}
-
-function saveSong({ data, ...info }: LibrarySong) {
-  return transaction(["songs", "files"], "readwrite", tx => {
-    tx.objectStore("files").put(data, info.id);
-    return tx.objectStore("songs").put(info, info.id);
-  });
-}
-
-function removeSong(id: string) {
-  return transaction(["songs", "files"], "readwrite", tx => {
-    tx.objectStore("files").delete(id);
-    return tx.objectStore("songs").delete(id);
-  });
-}
+import { transaction, saveSong, removeSong, type SongInfo, type LibrarySong, type Session } from "./libraryStore";
+import { setupDataPanel } from "./dataPanel";
 
 const labels = { song: "Canción", section: "Tramo", repeat: "Repetición" };
 const dateFormat = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short" });
 
-export function setupLibrary(pause: () => void, current: () => LibrarySong | null, load: (file: File) => Promise<boolean>) {
+export function setupLibrary(pause: () => void, current: () => LibrarySong | null, load: (file: File) => Promise<boolean>,
+  changed: (fingers: string[], points: string[]) => void) {
+  const data = setupDataPanel(current, changed);
   const dialog = document.querySelector<HTMLDialogElement>("#library")!;
   const button = (id: string) => document.getElementById(id) as HTMLButtonElement;
   const list = document.getElementById("libraryList")!;
@@ -109,12 +45,17 @@ export function setupLibrary(pause: () => void, current: () => LibrarySong | nul
     }
   }
 
-  async function render(history: boolean) {
+  async function render(view: "songs" | "history" | "data") {
     const version = ++revision;
-    button("songsBtn").setAttribute("aria-pressed", String(!history));
-    button("historyBtn").setAttribute("aria-pressed", String(history));
+    const history = view === "history";
+    data.reset();
+    for (const tab of ["songs", "history", "data"]) button(tab + "Btn").setAttribute("aria-pressed", String(view === tab));
     list.replaceChildren();
     clear.hidden = save.hidden = true;
+    if (view === "data") {
+      hint.textContent = "El respaldo incluye los MIDI guardados, el historial, las digitaciones y los puntos de continuación. La calibración se queda en este dispositivo.";
+      return data.open();
+    }
     status.textContent = "Cargando…";
     hint.textContent = history
       ? "Se guarda un resumen al terminar una canción o tramo y al pausar una repetición. Solo en este navegador."
@@ -143,6 +84,11 @@ export function setupLibrary(pause: () => void, current: () => LibrarySong | nul
           " · Notas " + s.completed + " · Teclas equivocadas " + s.wrong + " · Acordes fuera de tiempo " + s.timeouts);
         const song = saved.get(s.songId);
         if (song) addOpen(actions, song);
+        action(actions, "Borrar sesión", async () => {
+          if (!confirm("¿Borrar el resumen de «" + s.name + "» del " + dateFormat.format(s.date) + "?")) return;
+          await transaction(["sessions"], "readwrite", tx => tx.objectStore("sessions").delete(s.id));
+          if (version === revision) await render("history");
+        });
       }
       return;
     }
@@ -156,7 +102,7 @@ export function setupLibrary(pause: () => void, current: () => LibrarySong | nul
       action(actions, "Quitar", async () => {
         if (!confirm("¿Quitar «" + song.name + "» de la biblioteca? Se conservarán el historial y la digitación.")) return;
         await removeSong(song.id);
-        await render(false);
+        await render("songs");
       });
     }
   }
@@ -164,19 +110,21 @@ export function setupLibrary(pause: () => void, current: () => LibrarySong | nul
   button("libraryBtn").onclick = () => {
     pause();
     dialog.showModal();
-    void perform(() => render(false));
+    void perform(() => render("songs"));
   };
-  button("songsBtn").onclick = () => void perform(() => render(false));
-  button("historyBtn").onclick = () => void perform(() => render(true));
+  dialog.onclose = () => { revision++; data.reset(); };
+  for (const tab of ["songs", "history", "data"] as const) {
+    button(tab + "Btn").onclick = () => void perform(() => render(tab));
+  }
   save.onclick = () => void perform(async () => {
     const file = current();
     if (!file) return;
     await saveSong({ ...file, savedAt: Date.now() });
-    await render(false);
+    await render("songs");
   });
   clear.onclick = () => void perform(async () => {
     if (!confirm("¿Borrar todos los resúmenes de práctica? Se conservarán tus canciones y digitaciones.")) return;
     await transaction(["sessions"], "readwrite", tx => tx.objectStore("sessions").clear());
-    await render(true);
+    await render("history");
   });
 }

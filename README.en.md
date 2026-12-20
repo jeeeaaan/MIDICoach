@@ -14,6 +14,14 @@ A Progressive Web App (PWA) for practicing piano with MIDI files. The song pause
 - **Practice summary:** Choose **Practicar este tramo** to loop the passage with the most mistakes. Adjust the start and end before playing. Pause a loop to review your totals.
 - **Installable application:** Designed as a PWA that can be installed on compatible devices.
 
+## Back up your practice
+
+Open **Biblioteca → Datos** to see estimated storage use and export a JSON backup. It includes MIDI files saved to your library, session summaries, fingerings and resume points. Keep the originals, especially for songs you opened without saving.
+
+On another device, choose **Importar**, review any conflicts and select **Combinar**. Local data takes priority unless you choose to replace conflicting entries. Identical MIDI files are recognized even if renamed. Keyboard range and calibration stay on each device.
+
+Use **Historial → Borrar sesión** to delete one summary or **Canciones → Quitar** to remove just the saved MIDI. To delete all data for one song, select it in **Datos** and confirm.
+
 ## Technologies
 
 - TypeScript

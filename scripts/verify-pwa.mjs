@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { preview } from "vite";
 import tone from "@tonejs/midi";
+import { backupChecks } from "./backup-checks.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -207,6 +208,9 @@ try {
   await waitFor(() => evaluate("document.getElementById('state').textContent.includes('Esper')"), "reanudar sin red");
   check("Sin conexión: la práctica espera la misma nota tras consultar la ayuda", await evaluate(
     "document.getElementById('expected').textContent.includes('Mi4') && document.getElementById('done').textContent === '0 / 15'"));
+
+  const backups = await evaluate(`(${backupChecks})()`);
+  for (const result of backups) check("Sin conexión: " + result, true);
 
   const sampleOffline = await evaluate("fetch('/samples/salamander/C4.mp3').then(async r => r.status + ':' + (await r.arrayBuffer()).byteLength)");
   check("Sin conexi\u00f3n: la muestra ya usada sigue disponible", sampleOffline === sampleOnline, sampleOffline);

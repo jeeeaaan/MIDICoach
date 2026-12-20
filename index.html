@@ -106,10 +106,39 @@
       <div class="group">
         <button type="button" id="songsBtn" class="btn" aria-pressed="true">Canciones</button>
         <button type="button" id="historyBtn" class="btn" aria-pressed="false">Historial</button>
+        <button type="button" id="dataBtn" class="btn" aria-pressed="false">Datos</button>
       </div>
       <p id="libraryHint" class="hint"></p>
       <button id="saveSong" class="btn primary" type="button" hidden>Guardar MIDI actual</button>
       <p id="libraryStatus" role="status"></p>
+      <div id="dataPanel" hidden>
+        <div id="dataActions">
+          <strong id="dataSize"></strong>
+          <p id="dataCounts" class="hint"></p>
+          <div class="group">
+            <button id="exportBackup" class="btn primary">Exportar respaldo</button>
+            <button id="importBackup" class="btn">Importar</button>
+            <input id="backupFile" type="file" accept=".json,application/json" hidden>
+          </div>
+          <div id="songCleanup">
+            <label for="songData">Borrar datos de una canción</label>
+            <select id="songData"></select>
+            <button id="deleteSongData" class="btn ghost">Borrar datos…</button>
+          </div>
+        </div>
+        <div id="backupPreview" hidden>
+          <strong>Revisar respaldo</strong>
+          <p id="backupCounts" class="hint"></p>
+          <p id="backupSummary"></p>
+          <ul id="conflictList"></ul>
+          <label id="replaceLabel"><input type="checkbox" id="replaceBackup"> Usar la copia del respaldo en todos los conflictos</label>
+          <p id="backupPolicy" class="hint"></p>
+          <div class="group">
+            <button id="applyBackup" class="btn primary">Combinar</button>
+            <button id="cancelBackup" class="btn ghost">Cancelar</button>
+          </div>
+        </div>
+      </div>
       <ul id="libraryList"></ul>
       <button id="clearHistory" class="btn ghost" type="button" hidden>Borrar historial</button>
     </dialog>
@@ -546,7 +575,11 @@
             <dt>¿Se envía mi archivo a algún servidor?</dt>
             <dd>El archivo se lee en tu navegador y se queda en tu dispositivo.</dd>
             <dt>¿Qué se guarda en este navegador?</dt>
-            <dd>Se guardan el rango del teclado, la digitación y los resúmenes de práctica. Para conservar una canción, abre tu MIDI y elige <em>Biblioteca → Guardar MIDI actual</em>. En <em>Historial</em> puedes revisar o borrar los resúmenes. Quitar un MIDI conserva su historial y digitación. Si borras los datos del sitio perderás lo guardado. Conserva tus archivos originales.</dd>
+            <dd>Se guardan el rango del teclado, la digitación, los puntos de continuación y los resúmenes. Para conservar una canción, abre tu MIDI y elige <em>Biblioteca → Guardar MIDI actual</em>. Si borras los datos del sitio puedes perder lo guardado. Conserva tus archivos originales.</dd>
+            <dt>¿Cómo llevo mis prácticas a otro dispositivo?</dt>
+            <dd>En <em>Biblioteca → Datos</em>, pulsa <em>Exportar respaldo</em>. Lleva el archivo JSON al otro dispositivo y elige <em>Importar</em>. Revisa los conflictos antes de combinar. Por defecto se conservan los datos locales. Solo se incluyen los MIDI que guardaste en la biblioteca. Cada dispositivo conserva su calibración.</dd>
+            <dt>¿Cómo borro una práctica o una canción?</dt>
+            <dd>En <em>Historial</em>, usa <em>Borrar sesión</em> para quitar un resumen. En <em>Canciones</em>, <em>Quitar</em> elimina solo el MIDI guardado. Para eliminar también sus prácticas y digitaciones, elige la canción en <em>Datos</em> y confirma el borrado. Si aparece un código, abre el MIDI original para identificarlo.</dd>
           </dl>
         </details>
 

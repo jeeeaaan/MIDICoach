@@ -729,8 +729,18 @@ export async function runPracticeChecks(frame, filename, log) {
   await until(() => !el("saveSong").hidden, "Quitar copia local");
   click("historyBtn");
   await until(() => !el("clearHistory").hidden, "Recuperar historial independiente");
-  check(el("libraryList").textContent.includes("rango") && !el("libraryList").querySelector("button"),
+  check(el("libraryList").textContent.includes("rango") &&
+    !Array.from(el("libraryList").querySelectorAll("button")).some(b => b.textContent === "Abrir"),
     "Quitar la copia conserva el historial sin enlaces rotos");
+  const previousCount = el("libraryList").children.length;
+  el("libraryList").querySelector("button").click();
+  await until(() => el("libraryList").children.length === previousCount - 1 && el("libraryStatus").textContent !== "Cargando…", "Borrar solo una sesión");
+  check(previousCount > 1 && !el("clearHistory").hidden, "Las demás sesiones siguen disponibles");
+  click("dataBtn");
+  await until(() => !el("dataPanel").hidden, "Ver uso de almacenamiento");
+  check(el("library").scrollWidth <= el("library").clientWidth, "El panel de datos cabe en 320 px");
+  click("historyBtn");
+  await until(() => !el("clearHistory").hidden, "Volver al historial");
   click("clearHistory");
   await until(() => el("libraryStatus").textContent.includes("Todavía"), "Borrar historial");
   win().confirm = originalConfirm;

@@ -36,9 +36,11 @@ El punto se guarda en este navegador al iniciar, completar un grupo, cambiar de 
 
 ## 4. Respaldo y control de los datos
 
-- [ ] Exportar e importar canciones, historial y digitación. Previsualizar conflictos antes de combinar datos.
-- [ ] Mostrar espacio utilizado y permitir borrar una sesión o los datos de una canción por separado.
-- [ ] Verificar migraciones en la PWA instalada, falta de espacio y almacenamiento bloqueado.
+- [x] Exportar e importar canciones, historial, digitación y puntos de continuación. Previsualizar conflictos antes de combinar datos.
+- [x] Mostrar espacio utilizado y permitir borrar una sesión o los datos de una canción por separado.
+- [x] Verificar migraciones en la PWA instalada, falta de espacio y almacenamiento bloqueado.
+
+**Biblioteca → Datos** permite guardar un archivo JSON versionado y combinarlo sin conexión. El valor de espacio es una estimación de los MIDI y datos de práctica, sin la caché de la aplicación ni las muestras. Las copias idénticas se omiten. Los conflictos conservan la versión local salvo que se elija sustituirlos por la del respaldo.
 
 **Límites actuales** — Los datos pertenecen a este navegador y sitio. Borrar los datos del sitio puede eliminarlos. La caché de la PWA y la biblioteca se gestionan por separado. Conviene conservar los MIDI originales. Una práctica incompleta fuera de un bucle todavía no genera un resumen.
 
@@ -50,4 +52,8 @@ Tras varias sesiones reales, revisar si aporta más valor entrenar el ritmo, mej
 
 Pasaron 204 pruebas unitarias, 127 comprobaciones de práctica y 25 de la PWA. En Chrome para pruebas se reabrió un MIDI con el servidor apagado. A 320 píxeles la biblioteca cabía en pantalla. Dos pausas del mismo bucle dejaron una sesión de 21 notas. Tras recargar, se abrió la copia desde el historial, se quitó la canción y se comprobó que el resumen seguía disponible. Al borrar el historial se conservaron las digitaciones de la demo.
 
-Queda probar en el teléfono instalado, comparar archivos renombrados y homónimos y comprobar qué ocurre al agotar el espacio del dispositivo.
+## Verificación de la etapa 4
+
+Pasaron 212 pruebas unitarias, 131 comprobaciones de práctica y 40 de PWA. Se comprobaron archivos renombrados y homónimos, el borrado de una sesión y la recuperación sin conexión. En un perfil temporal de Chrome se instaló la etapa 3 (`7b0b194`), se actualizó la aplicación y se volvió a abrir sin servidor. Se conservaron un MIDI, un resumen, una digitación v1 y el punto de continuación.
+
+Se simularon el bloqueo del almacenamiento y la falta de espacio durante la importación. En esta última prueba se revirtieron los cambios de la biblioteca y la digitación. Queda probar la transferencia en un teléfono físico y el comportamiento con el almacenamiento del dispositivo realmente lleno.

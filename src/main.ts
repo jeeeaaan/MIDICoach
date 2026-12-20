@@ -38,7 +38,8 @@ import type { StatusKind } from "./midiInput";
 import { noteName } from "./noteNames";
 import { PracticeReport } from "./practiceReport";
 import { readPoint, writePoint, type ResumePoint } from "./resume";
-import { setupLibrary, saveSession, type LibrarySong } from "./library";
+import { setupLibrary } from "./library";
+import { saveSession, type LibrarySong } from "./libraryStore";
 import { PracticeSection } from "./practiceSection";
 import { registerServiceWorker } from "./pwa";
 import { Stage } from "./stage";
@@ -212,16 +213,7 @@ function formatDuration(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-function loadSong(next: ParsedSong, songKey: string, file?: { data: ArrayBuffer; fileName: string }): void {
-  currentSongId = songKey;
-  currentMidi = file ? { ...file, id: songKey, name: next.name, notes: next.totalNotes, savedAt: 0 } : null;
-  stopFreePiano();
-  if (!song) {
-    $("songHeading").append($("songActions"));
-    $("welcome").hidden = true;
-    document.body.classList.remove("empty-session");
-  }
-  indexFingeringNotes(next.tracks);
+function restoreFingering(songKey: string) {
   fingeringKey = fingeringStorageKey(songKey);
   const demo = songKey === DEMO_FINGERING_KEY;
   try {
@@ -235,6 +227,19 @@ function loadSong(next: ParsedSong, songKey: string, file?: { data: ArrayBuffer;
     songFingering = readSongFingering(null, null, demo);
   }
   fingerings = visibleFingering(songFingering);
+}
+
+function loadSong(next: ParsedSong, songKey: string, file?: { data: ArrayBuffer; fileName: string }): void {
+  currentSongId = songKey;
+  currentMidi = file ? { ...file, id: songKey, name: next.name, notes: next.totalNotes, savedAt: 0 } : null;
+  stopFreePiano();
+  if (!song) {
+    $("songHeading").append($("songActions"));
+    $("welcome").hidden = true;
+    document.body.classList.remove("empty-session");
+  }
+  indexFingeringNotes(next.tracks);
+  restoreFingering(songKey);
   song = next;
   selectOptionsPanel("tracks");
   practiceSection.reset();
@@ -695,7 +700,18 @@ setupLibrary(() => {
   setSettingsOpen(false);
   stopFreePiano();
   engine?.pause();
-}, () => currentMidi, openFile);
+}, () => currentMidi, openFile, (fingers, points) => {
+  if (!song) return;
+  if (points.includes(currentSongId)) loadSong(song, currentSongId, currentMidi ?? undefined);
+  else if (fingers.includes(currentSongId)) {
+    restoreFingering(currentSongId);
+    if (editingNote) {
+      clearRepetitionPreview();
+      refreshMissingFingers();
+      selectFingeringNote();
+    }
+  }
+});
 
 els.file.addEventListener("change", () => {
   const file = els.file.files?.[0];

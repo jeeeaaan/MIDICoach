@@ -203,7 +203,16 @@ a.btn {
 }
 .library-head h2 { font-size: 20px; margin: 0; }
 #library .btn { min-height: 44px; }
-#library [aria-pressed] { flex: 1; }
+#library [aria-pressed] { flex: 1; padding-inline: 6px; }
+#dataPanel .group .btn { flex: 1 0 auto; }
+#songCleanup { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+#songData { display: block; width: 100%; max-width: 100%; min-height: 44px; margin: 8px 0; }
+#deleteSongData { color: #ffa59f; }
+#conflictList { padding-left: 20px; max-height: 20dvh; overflow: auto; }
+#replaceLabel { cursor: pointer; }
+@media (max-width: 380px) {
+  #library [aria-pressed] { font-size: 13px; padding-inline: 3px; }
+}
 #library [aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 #libraryList { list-style: none; padding: 0; }
 #libraryList li { padding: 12px 0; border-top: 1px solid var(--line); }

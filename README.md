@@ -21,6 +21,14 @@ MIDICoach es una aplicación gratuita para practicar piano con archivos MIDI. La
 - Usa la pantalla completa para concentrarte en las notas. Toca la zona de notas para recuperar los controles.
 - Al terminar, pulsa **Practicar este tramo** para repetir el pasaje con más fallos. Puedes ajustar los límites antes de empezar. En repetición, pausa para ver el resumen acumulado.
 
+## Respaldo de tus prácticas
+
+En **Biblioteca → Datos**, puedes ver el espacio aproximado que ocupan tus prácticas y exportar un archivo JSON. Incluye los MIDI guardados en la biblioteca, el historial, las digitaciones y los puntos de continuación. Conserva los archivos originales, en especial los que abriste sin guardar.
+
+Para llevar tus prácticas a otro dispositivo, elige **Importar**, revisa los conflictos y pulsa **Combinar**. Por defecto se conservan los datos locales. Puedes elegir usar la versión del respaldo para todos los conflictos. Los MIDI idénticos se reconocen aunque cambie el nombre. La calibración y el rango del teclado se quedan en cada dispositivo.
+
+En **Historial**, **Borrar sesión** quita un resumen. En **Canciones**, **Quitar** elimina solo la copia del MIDI. Para borrar todo lo asociado a una canción, selecciónala en **Datos** y confirma.
+
 ## Compatibilidad y uso sin conexión
 
 Puedes practicar con el teclado en pantalla sin conectar un piano. Para usar un piano MIDI necesitas un navegador compatible con Web MIDI, como Chrome o Edge en escritorio. El reconocimiento por micrófono es experimental y puede confundir algunos acordes.
