@@ -23,6 +23,59 @@ function fixture(pitch = 60): Collection {
 }
 
 describe("Respaldo de MIDICoach", () => {
+  it("conserva los fallos exactos y rechaza duplicados, tiempos fuera del tramo y totales incoherentes", () => {
+    const data = fixture();
+    const s = data.sessions[0];
+    s.progress = { mode: "self", tracks: [0], section: { from: 0, to: 1 }, countIn: false,
+      range: { lo: 36, hi: 96 }, input: "midi", rate: 1, tolerance: null, elapsedMs: 5000, lapErrors: 1 };
+    const row = { time: 0.5, wrong: 1, timeouts: 0, rhythm: 0 };
+    s.groupErrors = { complete: [row], partial: [] };
+    assert.deepEqual(decodeBackup(encodeBackup(data)), data);
+    const adapted = structuredClone(data);
+    adapted.sessions[0].progress!.range = null;
+    adapted.sessions[0].progress!.section = { from: 0.75, to: 1 };
+    assert.deepEqual(decodeBackup(encodeBackup(adapted)), adapted);
+    for (const invalid of [[row, row], [{ ...row, time: 2 }], [{ ...row, wrong: -1 }], [{ ...row, rhythm: 2 }], []]) {
+      s.groupErrors.complete = invalid;
+      assert.throws(() => decodeBackup(encodeBackup(data)), BackupError);
+    }
+  });
+
+  it("recupera el modo Ritmo, los cuatro resultados y los fallos por pasaje al continuar", () => {
+    const data = fixture();
+    const point = data.points[0].value;
+    data.sessions[0].progress = point.progress = {
+      mode: "rhythm", tracks: [0], section: { from: 0, to: 1 }, countIn: false, range: { lo: 36, hi: 96 },
+      rate: 0.75, input: "screen", tolerance: null, elapsedMs: 12500, lapErrors: 4,
+      rhythm: { onTime: 2, early: 1, late: 1, missed: 1 },
+    };
+    point.report.passages.push({ from: 0, to: 1, wrong: 1, timeouts: 0, rhythm: 3 });
+    const restored = decodeBackup(encodeBackup(data));
+    assert.deepEqual(restored, data);
+    assert.equal(planImport(data, restored, false).identical, 4);
+    point.report.passages[0].rhythm = -1;
+    assert.throws(() => decodeBackup(encodeBackup(data)), BackupError);
+  });
+
+  it("conserva el progreso en sesiones y continuaciones y rechaza métricas corruptas", () => {
+    const data = fixture();
+    const p = data.sessions[0].progress = data.points[0].value.progress = {
+      mode: "self", tracks: [0], section: { from: 0, to: 1 }, countIn: false, range: { lo: 36, hi: 96 },
+      rate: 0.75, input: "mic", tolerance: 35, elapsedMs: 3500, lapErrors: 1,
+    };
+    const restored = decodeBackup(encodeBackup(data));
+    assert.deepEqual(restored, data);
+    assert.equal(planImport(data, restored, false).identical, 4);
+    for (const diff of [{ elapsedMs: -1 }, { lapErrors: 5 }, { tracks: [0, 0] }, { range: {} },
+      { rate: 0 }, { tolerance: 77 }, { input: "otro" }, { section: null }]) {
+      const invalid = JSON.parse(encodeBackup(data));
+      invalid.sessions[0].progress = { ...p, ...diff };
+      assert.throws(() => decodeBackup(JSON.stringify(invalid)), BackupError);
+    }
+    data.points[0].value.progress = { ...p, elapsedMs: -1 };
+    assert.throws(() => decodeBackup(encodeBackup(data)), BackupError);
+  });
+
   it("recupera el MIDI, el resumen, las digitaciones y el punto sin cambios", () => {
     const data = fixture();
     assert.deepEqual(decodeBackup(encodeBackup(data)), data);

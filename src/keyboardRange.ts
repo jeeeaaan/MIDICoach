@@ -1,3 +1,4 @@
+import { msg } from "./i18n";
 import { isUsableRange } from "./motor/octaves";
 import type { KeyRange } from "./motor/octaves";
 import { noteName } from "./noteNames";
@@ -29,7 +30,7 @@ export function presetForRange(range: KeyRange): KeyboardPreset | undefined {
 
 /** "61 teclas (Do2–Do7)" */
 export function describeRange(range: KeyRange): string {
-  return `${range.hi - range.lo + 1} teclas (${noteName(range.lo)}–${noteName(range.hi)})`;
+  return msg("{0} teclas ({1}–{2})", range.hi - range.lo + 1, noteName(range.lo), noteName(range.hi));
 }
 
 // ---- Persistencia por dispositivo (opcional: puede fallar en ventanas privadas) ----

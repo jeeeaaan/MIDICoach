@@ -1,9 +1,11 @@
+import { msg } from "../i18n";
 import type { EngineState } from "../motor";
 import { BackingScheduler } from "./backing";
 import type { PlayableNote } from "./backing";
 import { PianoSampler } from "./pianoSampler";
 import type { PianoState } from "./pianoSampler";
 import { GmSynth } from "./synth";
+import { ClickOutput, Metronome, type ClickTrack } from "./metronome";
 
 export interface SongAudioOptions {
   /** Carpeta de las muestras de piano. Sin ella solo suena el sintetizador. */
@@ -30,6 +32,11 @@ export class SongAudio {
   private volume = 0.7;
   private on = false;
   private seq = 0;
+  private clickOutput: ClickOutput | null = null;
+  private clickTrack: ClickTrack | null = null;
+  private metronome: Metronome | null = null;
+  private clickVolume = 0.5;
+  private clickOn = false;
   /** Instrumentos que se usarán en la práctica (acompañamiento y pistas del usuario). */
   private userPrograms = new Set<number>();
   private sampler: PianoSampler | null = null;
@@ -52,15 +59,19 @@ export class SongAudio {
     return this.on;
   }
 
+  private context(): AudioContext {
+    if (!SongAudio.supported()) throw new Error(msg("Web Audio no disponible"));
+    return this.ctx ??= new AudioContext({ latencyHint: "interactive" });
+  }
+
   /** Debe llamarse desde un gesto del usuario (clic): los navegadores bloquean el audio sin él. */
   async enable(): Promise<void> {
-    if (!SongAudio.supported()) throw new Error("Web Audio no disponible");
-    if (!this.ctx) {
-      this.ctx = new AudioContext({ latencyHint: "interactive" });
-      this.synth = new GmSynth(this.ctx, this.volume);
+    const ctx = this.context();
+    if (!this.synth) {
+      this.synth = new GmSynth(ctx, this.volume);
       const { pianoBaseUrl, fetchFn, onPianoState } = this.options;
       if (pianoBaseUrl) {
-        this.sampler = new PianoSampler(this.ctx, { baseUrl: pianoBaseUrl, fetchFn, onState: onPianoState });
+        this.sampler = new PianoSampler(ctx, { baseUrl: pianoBaseUrl, fetchFn, onState: onPianoState });
         this.synth.setPiano(this.sampler);
       }
     }
@@ -68,7 +79,7 @@ export class SongAudio {
     // Es idempotente, y tras un error se reintenta al volver a activar el audio.
     void this.sampler?.load();
     const seq = ++this.seq;
-    await this.ctx.resume();
+    await ctx.resume();
     // Si se desactivó (o se volvió a activar) mientras esperaba, esta llamada ya no vale.
     if (seq !== this.seq) return;
     this.on = true;
@@ -87,17 +98,45 @@ export class SongAudio {
     this.on = false;
     this.synth?.stopAll();
     this.scheduler = null;
+    this.suspendIfUnused();
+  }
+
+  private suspendIfUnused() {
     // Con el audio apagado el contexto no debe seguir consumiendo CPU. Se suspende cuando
     // termina el fundido de stopAll (suspender antes dejaría las voces sonando al reanudar).
     const ctx = this.ctx;
     setTimeout(() => {
-      if (!this.on && ctx && ctx.state === "running") void ctx.suspend().catch(() => undefined);
+      if (!this.on && !this.clickOn && ctx && ctx.state === "running") void ctx.suspend().catch(() => undefined);
     }, SUSPEND_DELAY_MS);
   }
 
   /** Reanuda el contexto si el navegador lo suspendió; llamar desde clics de la interfaz. */
   unlock(): void {
-    if (this.on && this.ctx?.state === "suspended") void this.ctx.resume();
+    if ((this.on || this.clickOn) && this.ctx?.state === "suspended") void this.ctx.resume();
+  }
+
+  setClickTrack(track: ClickTrack | null): void {
+    this.clickOutput?.stop();
+    this.clickTrack = track;
+    this.metronome = this.clickOn && track && this.clickOutput ? new Metronome(track, this.clickOutput) : null;
+  }
+
+  async setMetronome(enabled: boolean): Promise<void> {
+    this.clickOn = enabled;
+    if (!enabled) {
+      this.setClickTrack(this.clickTrack);
+      this.suspendIfUnused();
+      return;
+    }
+    const ctx = this.context();
+    this.clickOutput ??= new ClickOutput(ctx, this.clickVolume);
+    this.setClickTrack(this.clickTrack);
+    await ctx.resume();
+  }
+
+  setClickVolume(volume: number): void {
+    this.clickVolume = volume;
+    this.clickOutput?.setVolume(volume);
   }
 
   setVolume(volume: number): void {
@@ -113,12 +152,14 @@ export class SongAudio {
     this.preload();
   }
 
-  tick(state: EngineState, time: number, ceiling: number | null, rate = 1): void {
-    this.scheduler?.tick(state, time, ceiling, rate);
+  tick(state: EngineState, time: number, ceiling: number | null, rate = 1, counting = false): void {
+    this.scheduler?.tick(counting ? "idle" : state, time, ceiling, rate);
+    this.metronome?.tick(state, time, ceiling, rate);
   }
 
   seek(time: number): void {
     this.scheduler?.seek(time);
+    this.metronome?.seek(time);
   }
 
   /** Suena de inmediato una nota que el usuario tocó correctamente. */

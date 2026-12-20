@@ -1,8 +1,15 @@
+import { locale, msg, noteCount, songTitle } from "./i18n";
 import { transaction, saveSong, removeSong, type SongInfo, type LibrarySong, type Session } from "./libraryStore";
 import { setupDataPanel } from "./dataPanel";
+import { historyFor, practiceTime, sessionDetails } from "./history";
+import { errorLabels } from "./passageReview";
+import type { PassageLog } from "./passageLog";
 
-const labels = { song: "Canción", section: "Tramo", repeat: "Repetición" };
-const dateFormat = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short" });
+const labels = {
+  get song() { return msg("Canción"); },
+  get section() { return msg("Tramo"); },
+  get repeat() { return msg("Repetición"); },
+};
 
 export function setupLibrary(pause: () => void, current: () => LibrarySong | null, load: (file: File) => Promise<boolean>,
   changed: (fingers: string[], points: string[]) => void) {
@@ -14,6 +21,10 @@ export function setupLibrary(pause: () => void, current: () => LibrarySong | nul
   const status = document.getElementById("libraryStatus")!;
   const save = button("saveSong");
   const clear = button("clearHistory");
+  const panel = document.getElementById("historyPanel")!;
+  const songFilter = document.querySelector<HTMLSelectElement>("#historySong")!;
+  const period = document.querySelector<HTMLSelectElement>("#historyDays")!;
+  const summary = document.getElementById("historySummary")!;
   let revision = 0;
 
   function row(name: string, description: string) {
@@ -37,11 +48,33 @@ export function setupLibrary(pause: () => void, current: () => LibrarySong | nul
     parent.append(control);
   }
 
+  function passageList(log: PassageLog) {
+    const details = document.createElement("details");
+    const label = document.createElement("summary");
+    label.textContent = msg("Fallos por pasaje");
+    details.append(label);
+    details.addEventListener("toggle", () => {
+      if (!details.open || details.children.length > 1) return;
+      const decimals = new Intl.NumberFormat(locale(), { maximumFractionDigits: 3 });
+      for (const part of ["complete", "partial"] as const) {
+        for (const row of [...log[part]].sort((a, b) => a.time - b.time)) {
+          const line = document.createElement("small");
+          const counts = (["wrong", "timeouts", "rhythm"] as const)
+            .filter(kind => row[kind]).map(kind => errorLabels[kind] + " " + row[kind]);
+          line.textContent = decimals.format(row.time) + " s · " +
+            (part === "partial" ? msg("Vuelta parcial · ") : "") + counts.join(" · ");
+          details.append(line);
+        }
+      }
+    });
+    return details;
+  }
+
   async function perform(fn: () => Promise<void>) {
     try {
       await fn();
     } catch {
-      status.textContent = "No se pudo acceder al almacenamiento local. Revisa el espacio disponible y los permisos del sitio.";
+      status.textContent = msg("No se pudo acceder al almacenamiento local. Revisa el espacio disponible y los permisos del sitio.");
     }
   }
 
@@ -51,56 +84,96 @@ export function setupLibrary(pause: () => void, current: () => LibrarySong | nul
     data.reset();
     for (const tab of ["songs", "history", "data"]) button(tab + "Btn").setAttribute("aria-pressed", String(view === tab));
     list.replaceChildren();
+    panel.hidden = true;
+    songFilter.onchange = period.onchange = null;
     clear.hidden = save.hidden = true;
     if (view === "data") {
-      hint.textContent = "El respaldo incluye los MIDI guardados, el historial, las digitaciones y los puntos de continuación. La calibración se queda en este dispositivo.";
+      hint.textContent = msg("El respaldo incluye los MIDI guardados, el historial, las digitaciones y los puntos de continuación. La calibración se queda en este dispositivo.");
       return data.open();
     }
-    status.textContent = "Cargando…";
+    status.textContent = msg("Cargando…");
     hint.textContent = history
-      ? "Se guarda un resumen al terminar una canción o tramo y al pausar una repetición. Solo en este navegador."
-      : "Guarda una copia en este navegador para tocar sin conexión. Conserva el archivo original.";
+      ? msg("Se comparan intentos del mismo modo y condiciones. A las teclas equivocadas se suman los acordes fuera de tiempo o, en Ritmo, las anticipaciones, retrasos y omisiones.")
+      : msg("Guarda una copia en este navegador para tocar sin conexión. Conserva el archivo original.");
     const songs: SongInfo[] = await transaction(["songs"], "readonly", tx => tx.objectStore("songs").getAll());
     const sessions: Session[] = history
       ? await transaction(["sessions"], "readonly", tx => tx.objectStore("sessions").getAll()) : [];
     if (version !== revision) return;
     status.textContent = "";
     function addOpen(parent: HTMLElement, song: SongInfo) {
-      action(parent, "Abrir", async () => {
+      action(parent, msg("Abrir"), async () => {
         const data = await transaction(["files"], "readonly", tx => tx.objectStore("files").get(song.id));
         if (version !== revision || !dialog.open) return;
-        if (!(data instanceof ArrayBuffer)) throw new Error("MIDI ausente");
+        if (!(data instanceof ArrayBuffer)) throw new Error(msg("MIDI ausente"));
         if (await load(new File([data], song.fileName))) dialog.close();
-        else status.textContent = "No se pudo leer la copia. Abre de nuevo el archivo original.";
+        else status.textContent = msg("No se pudo leer la copia. Abre de nuevo el archivo original.");
       });
     }
     if (history) {
       clear.hidden = sessions.length === 0;
-      if (!sessions.length) status.textContent = "Todavía no hay prácticas guardadas.";
-      const saved = new Map(songs.map(song => [song.id, song]));
-      for (const s of sessions.sort((a, b) => b.date - a.date)) {
-        const laps = s.scope === "repeat" ? " · Vueltas " + s.laps : "";
-        const actions = row(s.name, dateFormat.format(s.date) + " · " + labels[s.scope] + laps +
-          " · Notas " + s.completed + " · Teclas equivocadas " + s.wrong + " · Acordes fuera de tiempo " + s.timeouts);
-        const song = saved.get(s.songId);
-        if (song) addOpen(actions, song);
-        action(actions, "Borrar sesión", async () => {
-          if (!confirm("¿Borrar el resumen de «" + s.name + "» del " + dateFormat.format(s.date) + "?")) return;
-          await transaction(["sessions"], "readwrite", tx => tx.objectStore("sessions").delete(s.id));
-          if (version === revision) await render("history");
-        });
+      if (!sessions.length) {
+        status.textContent = msg("Todavía no hay prácticas guardadas.");
+        return;
       }
+      const saved = new Map(songs.map(song => [song.id, song]));
+      const names = new Map(sessions.map(s => [s.songId, songTitle(s.songId, saved.get(s.songId)?.name ?? s.name)]));
+      const selected = songFilter.value;
+      songFilter.replaceChildren(new Option(msg("Todas las canciones"), ""));
+      const frequencies = new Map<string, number>();
+      for (const name of names.values()) frequencies.set(name, (frequencies.get(name) ?? 0) + 1);
+      for (const [id, name] of [...names].sort((a, b) => a[1].localeCompare(b[1], locale()))) {
+        songFilter.add(new Option(frequencies.get(name)! > 1 ? name + " · " + id : name, id));
+      }
+      if (names.has(selected)) songFilter.value = selected;
+      panel.hidden = false;
+      function showHistory() {
+        const dateFormat = new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" });
+        const { rows, elapsedMs, unknown } = historyFor(sessions, songFilter.value, Number(period.value));
+        list.replaceChildren();
+        const count = rows.length;
+        const time = unknown === count ? msg("desconocido") : practiceTime(elapsedMs);
+        summary.textContent = !count ? msg("Sin sesiones para estos filtros.") :
+          count + (count === 1 ? msg(" sesión") : msg(" sesiones")) + msg(" · Tiempo efectivo ") + time +
+          (unknown && unknown < count ? " (" + unknown + msg(" sin tiempo registrado)") : "");
+        for (const { session: s, trend } of rows) {
+          const laps = s.scope === "repeat" ? msg(" · Vueltas ") + s.laps : "";
+          const actions = row(songTitle(s.songId, s.name), dateFormat.format(s.date) + " · " + labels[s.scope] + laps +
+            msg(" · Notas ") + s.completed + msg(" · Teclas equivocadas ") + s.wrong +
+            (s.progress?.rhythm ? "" : msg(" · Acordes fuera de tiempo ") + s.timeouts));
+          const detail = document.createElement("small");
+          detail.textContent = sessionDetails(s);
+          actions.before(detail);
+          if (trend) {
+            const line = document.createElement("small");
+            line.className = "trend";
+            line.textContent = trend;
+            actions.before(line);
+          }
+          const song = saved.get(s.songId);
+          if (s.groupErrors && (s.groupErrors.complete.length || s.groupErrors.partial.length)) {
+            actions.before(passageList(s.groupErrors));
+          }
+          if (song) addOpen(actions, song);
+          action(actions, msg("Borrar sesión"), async () => {
+            if (!confirm(msg("¿Borrar el resumen de «{0}» del {1}?", songTitle(s.songId, s.name), dateFormat.format(s.date)))) return;
+            await transaction(["sessions"], "readwrite", tx => tx.objectStore("sessions").delete(s.id));
+            if (version === revision) await render("history");
+          });
+        }
+      }
+      songFilter.onchange = period.onchange = showHistory;
+      showHistory();
       return;
     }
     const file = current();
     save.hidden = !file || songs.some(s => s.id === file.id);
     if (file && !save.hidden) hint.textContent = file.fileName + " · " + hint.textContent;
-    if (!file && !songs.length) status.textContent = "Abre un archivo con «Abrir mi MIDI» y vuelve aquí para guardarlo.";
+    if (!file && !songs.length) status.textContent = msg("Abre un archivo con «Abrir mi MIDI» y vuelve aquí para guardarlo.");
     for (const song of songs.sort((a, b) => b.savedAt - a.savedAt)) {
-      const actions = row(song.name, song.fileName + " · " + song.notes + " notas");
+      const actions = row(song.name, song.fileName + " · " + noteCount(song.notes));
       addOpen(actions, song);
-      action(actions, "Quitar", async () => {
-        if (!confirm("¿Quitar «" + song.name + "» de la biblioteca? Se conservarán el historial y la digitación.")) return;
+      action(actions, msg("Quitar"), async () => {
+        if (!confirm(msg("¿Quitar «{0}» de la biblioteca? Se conservarán el historial y la digitación.", song.name))) return;
         await removeSong(song.id);
         await render("songs");
       });
@@ -123,7 +196,7 @@ export function setupLibrary(pause: () => void, current: () => LibrarySong | nul
     await render("songs");
   });
   clear.onclick = () => void perform(async () => {
-    if (!confirm("¿Borrar todos los resúmenes de práctica? Se conservarán tus canciones y digitaciones.")) return;
+    if (!confirm(msg("¿Borrar todos los resúmenes de práctica? Se conservarán tus canciones y digitaciones."))) return;
     await transaction(["sessions"], "readwrite", tx => tx.objectStore("sessions").clear());
     await render("history");
   });

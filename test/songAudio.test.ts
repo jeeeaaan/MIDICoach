@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { SongAudio } from "../src/audio/songAudio";
+import { BeatMap } from "../src/motor/beatMap";
 import type { PlayableNote } from "../src/audio/backing";
 
 // ---- AudioContext simulado: cuenta nodos y llamadas, no produce sonido ----
@@ -107,6 +108,33 @@ describe("SongAudio: ciclo de vida", () => {
   });
   afterEach(() => {
     g.AudioContext = original;
+  });
+
+  it("el metrónomo comparte contexto sin activar el piano ni depender de su volumen", async () => {
+    const audio = new SongAudio();
+    audio.setClickTrack({ beats: new BeatMap(480, [], []), from: 0, to: 3 });
+    audio.tick("running", 0, null);
+    assert.equal(stats.contexts, 0);
+    await audio.setMetronome(true);
+    audio.setVolume(0);
+    audio.setClickVolume(0.25);
+    audio.tick("running", 0, null);
+    assert.equal(stats.oscillators, 1);
+    assert.equal(audio.enabled, false);
+    assert.equal(audio.pianoState, "idle");
+    await audio.enable();
+    audio.disable();
+    await sleep(350);
+    assert.equal(stats.contexts, 1);
+    assert.equal(stats.suspends, 0);
+    const before = stats.oscillators;
+    audio.tick("running", 0.45, null);
+    assert.equal(stats.oscillators, before + 1);
+    await audio.setMetronome(false);
+    audio.tick("running", 1, null);
+    assert.equal(stats.oscillators, before + 1);
+    await sleep(350);
+    assert.equal(stats.suspends, 1);
   });
 
   it("enable() prepara el audio: contexto activo y un instrumento calentado por programa", async () => {

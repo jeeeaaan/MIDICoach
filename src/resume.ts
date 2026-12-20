@@ -1,4 +1,6 @@
 import type { PracticeReport } from "./practiceReport";
+import { parseProgress, type Progress } from "./practiceProgress";
+import { parsePassageLog } from "./passageLog";
 
 export interface ResumePoint {
   time: number;
@@ -8,6 +10,7 @@ export interface ResumePoint {
   section?: { from: number; to: number; repeat: boolean };
   countIn: boolean;
   sessionId: string;
+  progress?: Progress;
   report: ReturnType<PracticeReport["snapshot"]>;
 }
 
@@ -34,12 +37,23 @@ export function parsePoint(raw: string | null): ResumePoint | null {
     if (s !== undefined && (!s || !time(s.from) || !time(s.to) || s.to < s.from || typeof s.repeat !== "boolean")) return null;
     const r = p.report;
     if (![r.laps, r.completed, r.wrong, r.timeouts].every(count) || !Array.isArray(r.passages) ||
-      !r.passages.every(a => time(a.from) && time(a.to) && a.to >= a.from && count(a.wrong) && count(a.timeouts))) return null;
+      !r.passages.every(a => time(a.from) && time(a.to) && a.to >= a.from && count(a.wrong) && count(a.timeouts) &&
+        (a.rhythm === undefined || count(a.rhythm)))) return null;
+    const progress = p.progress === undefined ? undefined : parseProgress(p.progress, r, Boolean(s));
+    if (progress === null) return null;
+    const groupErrors = r.groupErrors === undefined ? undefined : parsePassageLog(r.groupErrors, r, progress);
+    if (groupErrors === null) return null;
+    if (progress && (progress.countIn !== Boolean(s && p.countIn) ||
+      progress.section?.from !== s?.from || progress.section?.to !== s?.to ||
+      progress.tracks.length !== p.tracks.length || !progress.tracks.every(id => p.tracks.includes(id)))) return null;
     return {
       time: p.time, errors: p.errors, tracks: p.tracks, rate: p.rate, sessionId: p.sessionId, countIn: p.countIn,
       report: { laps: r.laps, completed: r.completed, wrong: r.wrong, timeouts: r.timeouts,
-        passages: r.passages.map(({ from, to, wrong, timeouts }) => ({ from, to, wrong, timeouts })) },
+        ...(groupErrors && { groupErrors }),
+        passages: r.passages.map(({ from, to, wrong, timeouts, rhythm }) =>
+          ({ from, to, wrong, timeouts, ...(rhythm !== undefined && { rhythm }) })) },
       ...(s && { section: { from: s.from, to: s.to, repeat: s.repeat } }),
+      ...(progress && { progress }),
     };
   } catch {
     return null;

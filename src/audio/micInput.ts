@@ -1,3 +1,4 @@
+import { msg } from "../i18n";
 import { NoteTracker } from "./noteTracker";
 import type { TrackerOptions } from "./noteTracker";
 import { detectPitch, freqToMidi, MIC_HIGH, MIC_LOW, rms } from "./pitch";
@@ -38,15 +39,15 @@ export function describeMicError(err: unknown): string {
   switch (name) {
     case "NotAllowedError":
     case "SecurityError":
-      return "No se obtuvo permiso para usar el micrófono. Permítelo en el navegador para usar este modo.";
+      return msg("No se obtuvo permiso para usar el micrófono. Permítelo en el navegador para usar este modo.");
     case "NotFoundError":
     case "OverconstrainedError":
-      return "No se encontró ningún micrófono. Conecta uno y vuelve a intentarlo.";
+      return msg("No se encontró ningún micrófono. Conecta uno y vuelve a intentarlo.");
     case "NotReadableError":
     case "AbortError":
-      return "No se pudo abrir el micrófono: puede que otro programa lo esté usando.";
+      return msg("No se pudo abrir el micrófono: puede que otro programa lo esté usando.");
     default:
-      return "No se pudo iniciar el micrófono.";
+      return msg("No se pudo iniciar el micrófono.");
   }
 }
 
@@ -130,10 +131,10 @@ export class MicInput {
     try {
       if (this.device) localStorage.removeItem(this.storageKey);
     } catch {
-      this.finishCalibration("Restablecida solo para esta sesión.");
+      this.finishCalibration(msg("Restablecida solo para esta sesión."));
       return;
     }
-    this.finishCalibration("Sensibilidad predeterminada. Micrófono escuchando.");
+    this.finishCalibration(msg("Sensibilidad predeterminada. Micrófono escuchando."));
   }
 
   setToleranceCents(cents: number): void {
@@ -150,11 +151,11 @@ export class MicInput {
     this.setDetected(null);
     this.resetChord();
     this.tracker.reset();
-    this.handlers.onState("calibrating", "Guarda silencio durante dos segundos.");
+    this.handlers.onState("calibrating", msg("Guarda silencio durante dos segundos."));
   }
 
   cancelCalibration(): void {
-    if (this.calibrating) this.finishCalibration("Calibración cancelada. Micrófono escuchando.");
+    if (this.calibrating) this.finishCalibration(msg("Calibración cancelada. Micrófono escuchando."));
   }
 
   private finishCalibration(message: string): void {
@@ -172,8 +173,8 @@ export class MicInput {
         measurement.levels.sort((a, b) => a - b);
         // El percentil 90 descarta picos aislados durante la medición del ambiente.
         measurement.floor = Math.max(0.0005, measurement.levels[Math.floor(measurement.levels.length * 0.9)]);
-        const warning = measurement.floor > 0.025 ? "Hay mucho ruido. " : "";
-        this.handlers.onState("calibrating", warning + "Toca una nota suave y mantenla un momento.");
+        this.handlers.onState("calibrating", measurement.floor > 0.025
+          ? msg("Hay mucho ruido. Toca una nota suave y mantenla un momento.") : msg("Toca una nota suave y mantenla un momento."));
       }
       return;
     }
@@ -197,9 +198,9 @@ export class MicInput {
           saved = true;
         } catch { /* El ajuste sigue disponible en memoria. */ }
       }
-      this.finishCalibration(saved ? "Sensibilidad ajustada y guardada." : "Sensibilidad ajustada para esta sesión.");
+      this.finishCalibration(saved ? msg("Sensibilidad ajustada y guardada.") : msg("Sensibilidad ajustada para esta sesión."));
     } else if (measurement.attempts >= 6000 / FRAME_MS) {
-      this.finishCalibration("La nota no se distinguió del ambiente. Acerca el micrófono y vuelve a calibrar.");
+      this.finishCalibration(msg("La nota no se distinguió del ambiente. Acerca el micrófono y vuelve a calibrar."));
     }
   }
 
@@ -210,7 +211,7 @@ export class MicInput {
     const token = ++this.token;
     this.starting = true;
     const env = this.env ?? browserEnv();
-    this.handlers.onState("starting", "Micrófono: pidiendo permiso…");
+    this.handlers.onState("starting", msg("Micrófono: pidiendo permiso…"));
 
     let stream: MediaStream;
     try {
@@ -260,7 +261,7 @@ export class MicInput {
           const lost = this.device;
           this.stop();
           if (this.handlers.onDisconnect) return this.handlers.onDisconnect(lost);
-          this.handlers.onState("error", "Se perdió la conexión con el micrófono.");
+          this.handlers.onState("error", msg("Se perdió la conexión con el micrófono."));
         };
       }
 
@@ -269,12 +270,12 @@ export class MicInput {
       this.tracker.reset();
       this.timer = setInterval(() => this.frame(analyser, buf, spectrum, ctx.sampleRate), FRAME_MS);
       this.starting = false;
-      this.handlers.onState("listening", restored ? "Micrófono escuchando · Calibrado" : "Micrófono: escuchando");
+      this.handlers.onState("listening", restored ? msg("Micrófono escuchando · Calibrado") : msg("Micrófono: escuchando"));
     } catch {
       if (token === this.token) {
         this.release();
         this.starting = false;
-        this.handlers.onState("error", "No se pudo iniciar el audio del micrófono en este navegador.");
+        this.handlers.onState("error", msg("No se pudo iniciar el audio del micrófono en este navegador."));
       }
     }
   }
@@ -285,7 +286,7 @@ export class MicInput {
     this.starting = false;
     this.token++;
     this.release();
-    if (wasActive) this.handlers.onState("off", "Micrófono desactivado");
+    if (wasActive) this.handlers.onState("off", msg("Micrófono desactivado"));
   }
 
   private release(): void {

@@ -1,3 +1,4 @@
+import { msg } from "./i18n";
 import { BackupError, songId, type Collection } from "./backup";
 import { DEMO_FINGERING_KEY, fingeringStorageKey, readSongFingering, serializeSongFingering } from "./fingering";
 import { transaction, type Session, type SongInfo } from "./libraryStore";
@@ -56,7 +57,7 @@ export async function readCollection(): Promise<Collection> {
   const songs = data.songs.map((song, i) => {
     const bytes = files[i].result;
     if (!(bytes instanceof ArrayBuffer)) {
-      throw new BackupError("Falta el MIDI de «" + song.fileName + "». Quita la copia y vuelve a guardar el original.");
+      throw new BackupError(msg("Falta el MIDI de «{0}». Quita la copia y vuelve a guardar el original.", song.fileName));
     }
     return { ...song, data: bytes };
   });

@@ -40,6 +40,13 @@
               <h2>Ajustes</h2>
               <button type="button" class="btn ghost" id="closeSettings" aria-label="Cerrar ajustes">×</button>
             </div>
+            <label class="field">
+              <span>Idioma</span>
+              <select id="language">
+                <option value="es" lang="es">Español</option>
+                <option value="en" lang="en">English</option>
+              </select>
+            </label>
             <section class="settings-section" aria-labelledby="inputHeading">
               <h3 id="inputHeading">Entrada</h3>
               <label class="field">
@@ -88,6 +95,15 @@
                 <output id="volumeValue" for="volume">70 %</output>
               </div>
               <p class="hint" id="audioHint"></p>
+              <div class="audio-control">
+                <label class="toggle">
+                  <input id="metronome" type="checkbox" aria-describedby="metronomeHint" />
+                  <span>Metrónomo</span>
+                </label>
+                <input id="metronomeVolume" type="range" min="0" max="100" value="50" aria-label="Volumen del metrónomo" disabled />
+                <output id="metronomeValue" for="metronomeVolume">50 %</output>
+              </div>
+              <p class="hint" id="metronomeHint">Sigue el pulso del MIDI aunque el audio de la canción esté apagado.</p>
             </section>
             <button id="installApp" class="btn ghost" type="button" hidden>Instalar MIDICoach</button>
           </div>
@@ -109,6 +125,21 @@
         <button type="button" id="dataBtn" class="btn" aria-pressed="false">Datos</button>
       </div>
       <p id="libraryHint" class="hint"></p>
+      <div id="historyPanel" hidden>
+        <div class="history-filters">
+          <label>Canción<select id="historySong"></select></label>
+          <label>Periodo
+            <select id="historyDays">
+              <option value="0">Todo el historial</option>
+              <option value="1">Hoy</option>
+              <option value="7">Últimos 7 días</option>
+              <option value="30">Últimos 30 días</option>
+              <option value="90">Últimos 90 días</option>
+            </select>
+          </label>
+        </div>
+        <p id="historySummary" role="status"></p>
+      </div>
       <button id="saveSong" class="btn primary" type="button" hidden>Guardar MIDI actual</button>
       <p id="libraryStatus" role="status"></p>
       <div id="dataPanel" hidden>
@@ -140,7 +171,7 @@
         </div>
       </div>
       <ul id="libraryList"></ul>
-      <button id="clearHistory" class="btn ghost" type="button" hidden>Borrar historial</button>
+      <button id="clearHistory" class="btn ghost" type="button" hidden>Borrar todo el historial</button>
     </dialog>
     <div id="message" class="message" role="status" aria-live="polite" hidden></div>
 
@@ -258,7 +289,7 @@
         <button id="play" class="btn primary" type="button" title="Inicia, pausa o reanuda (barra espaciadora)" disabled>
           <span id="playLabel">Iniciar</span>
         </button>
-        <select id="mode" aria-label="Modo de funcionamiento" title="Practicar espera tus notas. Escuchar reproduce la canción completa.">
+        <select id="mode" aria-label="Modo de funcionamiento" title="Practicar espera tus notas salvo en Ritmo. Escuchar reproduce la canción completa.">
           <option value="practice">Practicar</option>
           <option value="listen">Escuchar</option>
         </select>
@@ -272,7 +303,7 @@
 
       <dl class="stats">
         <div><dt class="sr-only">Estado</dt><dd id="state">Listo</dd></div>
-        <div title="Notas completadas / total de notas"><dt>Notas</dt><dd id="done">0 / 0</dd></div>
+        <div id="noteStat" title="Notas completadas / total de notas"><dt id="noteLabel">Notas</dt><dd id="done">0 / 0</dd></div>
         <div id="lapStat" hidden><dt>Vueltas</dt><dd id="laps">0</dd></div>
         <div id="errorStat" title="Teclas equivocadas desde el inicio"><dt>Errores</dt><dd id="errors">0</dd></div>
         <div id="expectedStat" class="expected" title="Nota o acorde que debes tocar ahora" hidden><dt>Toca</dt><dd id="expected">—</dd></div>
@@ -290,7 +321,10 @@
         <div class="report-overview">
           <div role="status" aria-atomic="true">
             <h2 id="practiceReportTitle">Resumen de práctica</h2>
+            <p id="rhythmTotals" hidden></p>
             <p id="practiceReportPrompt"></p>
+            <p id="recurringPassage" hidden></p>
+            <p id="passageImprovement" hidden></p>
           </div>
           <div class="group report-actions">
             <button id="reviewPassage" class="btn primary" type="button">Practicar este tramo</button>
@@ -307,6 +341,7 @@
         <div id="optionPicker" class="option-picker" role="group" aria-label="Opciones de práctica">
           <button type="button" id="tracksChoice" aria-controls="tracks" aria-pressed="true">Pistas</button>
           <button type="button" id="sectionChoice" aria-controls="practiceSection" aria-pressed="false">Tramo A–B</button>
+          <button type="button" id="rhythmChoice" aria-controls="rhythmPanel" aria-pressed="false">Ritmo</button>
           <button type="button" id="fingeringChoice" aria-controls="fingeringPanel" aria-pressed="false">Digitación</button>
         </div>
         <div class="practice-options-body">
@@ -327,6 +362,12 @@
                 <label class="mode-control"><input id="practiceCountIn" type="checkbox" /> Cuenta de entrada (4 pulsos)</label>
               </div>
             </div>
+          </div>
+          <div id="rhythmPanel" hidden>
+            <label class="mode-control"><input id="practiceRhythm" type="checkbox" aria-describedby="rhythmHint" /> Practicar con ritmo</label>
+            <p class="hint" id="rhythmHint">La canción sigue aunque falten notas. Cambiar de modo reinicia el intento. Usa el piano MIDI o el teclado en pantalla.</p>
+            <p class="hint" id="rhythmWindow" hidden></p>
+            <p class="hint" id="rhythmMic" hidden>Desactiva el micrófono para usar Ritmo. Su latencia puede alterar la puntuación.</p>
           </div>
           <div id="fingeringPanel" hidden>
             <div id="fingeringControls" class="group">
@@ -489,7 +530,10 @@
           <summary>Entender mi progreso y mis errores</summary>
           <p>En <em>Practicar</em>, la barra indica qué porcentaje de las notas seleccionadas completaste. <em>Toca</em> muestra lo que sigue. Si pulsas una tecla equivocada, se ilumina en rojo y se suma un error.</p>
           <p>Al terminar, pulsa <em>Ver detalle</em> en el resumen para revisar las teclas equivocadas y los acordes fuera de tiempo. En repetición, pulsa <em>Pausar</em> para ver el acumulado, incluida la vuelta actual.</p>
-          <p>Si hubo fallos, <em>Practicar este tramo</em> prepara el pasaje con más dificultades. Incluye una nota o acorde antes y después cuando caben en tu selección. Puedes <a href="#ayuda-tramos">ajustar el tramo</a> antes de tocar.</p>
+          <p>En <em>Opciones → Ritmo</em>, activa <em>Practicar con ritmo</em> para que la canción avance sin esperar. Usa MIDI o el teclado en pantalla. Toca cuando las notas lleguen a las teclas. Cada acorde cuenta una vez según la tecla más alejada del pulso. Un acorde incompleto cuenta como una omisión. Desactiva Ritmo para recuperar la espera.</p>
+          <p>En <em>Biblioteca → Historial</em>, filtra por canción y periodo. El tiempo efectivo incluye la espera para tocar y excluye pausas, cuenta de entrada y <em>Escuchar</em>. El promedio solo incluye vueltas completas y se compara con el intento anterior en las mismas condiciones.</p>
+          <p>Si el mismo fallo se repite en la misma nota o acorde en dos sesiones comparables seguidas, el resumen explica qué repasar. <em>Practicar este tramo</em> prepara el pasaje con una nota o acorde antes y después cuando caben. Puedes <a href="#ayuda-tramos">ajustar el tramo</a> y la velocidad antes de tocar.</p>
+          <p>Para comprobar tu mejora, conserva la velocidad y las demás condiciones, completa una vuelta y pausa. Consulta <em>Biblioteca → Historial → Fallos por pasaje</em> para ver los errores y cuándo ocurrieron.</p>
           <p>En <em>Escuchar</em>, la barra indica el tiempo y el contador incluye las notas que ya empezaron, salvo las omitidas.</p>
         </details>
 
@@ -525,6 +569,7 @@
           <summary>Configurar el audio</summary>
           <p>En <em>Practicar</em>, conecta tu teclado MIDI y activa <em>Audio</em> en <em>Ajustes</em>. Oirás tus aciertos, el acompañamiento y la batería. El acompañamiento espera contigo.</p>
           <p>En <em>Escuchar</em>, pulsa <em>Audio</em> en la barra inferior. Suenan todas las pistas en su altura original, incluso sin un piano conectado. Ajusta el volumen en <em>Ajustes</em>.</p>
+          <p>En <em>Ajustes → Sonido</em>, activa <em>Metrónomo</em> y ajusta su volumen. El clic más agudo marca el primer pulso del compás. Sigue los cambios de tempo y se detiene al pausar o esperar una nota. Si usas el micrófono, escucha el clic con audífonos.</p>
           <p>La primera vez se descargan unos 2 MB de muestras de piano. Mientras cargan se usa un sonido básico. Los demás instrumentos y la percusión usan sonidos sintetizados.</p>
         </details>
 
@@ -575,7 +620,7 @@
             <dt>¿Se envía mi archivo a algún servidor?</dt>
             <dd>El archivo se lee en tu navegador y se queda en tu dispositivo.</dd>
             <dt>¿Qué se guarda en este navegador?</dt>
-            <dd>Se guardan el rango del teclado, la digitación, los puntos de continuación y los resúmenes. Para conservar una canción, abre tu MIDI y elige <em>Biblioteca → Guardar MIDI actual</em>. Si borras los datos del sitio puedes perder lo guardado. Conserva tus archivos originales.</dd>
+            <dd>Se guardan el idioma, el rango del teclado, la digitación, los puntos de continuación y los resúmenes. Para conservar una canción, abre tu MIDI y elige <em>Biblioteca → Guardar MIDI actual</em>. Si borras los datos del sitio puedes perder lo guardado. Conserva tus archivos originales.</dd>
             <dt>¿Cómo llevo mis prácticas a otro dispositivo?</dt>
             <dd>En <em>Biblioteca → Datos</em>, pulsa <em>Exportar respaldo</em>. Lleva el archivo JSON al otro dispositivo y elige <em>Importar</em>. Revisa los conflictos antes de combinar. Por defecto se conservan los datos locales. Solo se incluyen los MIDI que guardaste en la biblioteca. Cada dispositivo conserva su calibración.</dd>
             <dt>¿Cómo borro una práctica o una canción?</dt>

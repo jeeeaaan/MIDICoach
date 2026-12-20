@@ -1,6 +1,9 @@
+import { msg, songTitle } from "./i18n";
 import { DEMO_FINGERING_KEY, midiFingeringKey, readSongFingering, serializeSongFingering } from "./fingering";
 import { parseMidi } from "./midiFile";
 import { parsePoint, type ResumePoint } from "./resume";
+import { parseProgress } from "./practiceProgress";
+import { parsePassageLog } from "./passageLog";
 import type { LibrarySong, Session, SongInfo } from "./libraryStore";
 
 export interface Collection<T extends SongInfo = LibrarySong> {
@@ -17,7 +20,7 @@ export function songId(id: unknown): id is string {
 }
 
 function check(ok: unknown): asserts ok {
-  if (!ok) throw new BackupError("El respaldo contiene datos inválidos o incompletos.");
+  if (!ok) throw new BackupError(msg("El respaldo contiene datos inválidos o incompletos."));
 }
 
 function base64(data: ArrayBuffer): string {
@@ -48,7 +51,7 @@ export function decodeBackup(text: string): Collection {
   try {
     const data = JSON.parse(text);
     check(data?.format === "MIDICoach");
-    if (data.version !== 1) throw new BackupError("Esta versión de respaldo no es compatible con MIDICoach.");
+    if (data.version !== 1) throw new BackupError(msg("Esta versión de respaldo no es compatible con MIDICoach."));
     for (const rows of [data.songs, data.sessions, data.fingers, data.points]) unique(rows);
     const songs = data.songs.map((s: Omit<LibrarySong, "data"> & { data: string }) => {
       check(typeof s.data === "string" && typeof s.fileName === "string" && /\.midi?$/i.test(s.fileName) && date(s.savedAt));
@@ -61,7 +64,12 @@ export function decodeBackup(text: string): Collection {
       check(sessionId(s.id) && songId(s.songId) && typeof s.name === "string" && date(s.date));
       check(["song", "section", "repeat"].includes(s.scope) && [s.completed, s.wrong, s.timeouts, s.laps].every(count));
       const { id, songId: key, name, date: day, scope, completed, wrong, timeouts, laps } = s;
-      return { id, songId: key, name, date: day, scope, completed, wrong, timeouts, laps };
+      const progress = s.progress === undefined ? undefined : parseProgress(s.progress, s, scope !== "song");
+      check(progress !== null);
+      const groupErrors = s.groupErrors === undefined ? undefined : parsePassageLog(s.groupErrors, s, progress);
+      check(groupErrors !== null && (scope === "repeat" || !groupErrors?.partial.length));
+      return { id, songId: key, name, date: day, scope, completed, wrong, timeouts, laps,
+        ...(progress && { progress }), ...(groupErrors && { groupErrors }) };
     });
     const fingers = data.fingers.map(({ id, value }: Collection["fingers"][number]) => {
       check(songId(id) && typeof value === "string");
@@ -80,18 +88,26 @@ export function decodeBackup(text: string): Collection {
     return { songs, sessions, fingers, points };
   } catch (error) {
     if (error instanceof BackupError) throw error;
-    throw new BackupError("No se pudo leer el respaldo. Selecciona un archivo JSON exportado por MIDICoach.");
+    throw new BackupError(msg("No se pudo leer el respaldo. Selecciona un archivo JSON exportado por MIDICoach."));
   }
 }
 
 export function songNames(data: Collection<SongInfo>) {
   const names = new Map<string, string>();
   for (const { id } of [...data.fingers, ...data.points]) {
-    names.set(id, id === DEMO_FINGERING_KEY ? "Canción de prueba" : id === "mic-exercise-v1" ? "Ejercicio de micrófono" : id);
+    names.set(id, id === DEMO_FINGERING_KEY ? msg("Canción de prueba") : id === "mic-exercise-v1" ? msg("Ejercicio de micrófono") : id);
   }
-  for (const s of data.sessions) names.set(s.songId, s.name);
+  for (const s of data.sessions) names.set(s.songId, songTitle(s.songId, s.name));
   for (const s of data.songs) names.set(s.id, s.fileName);
   return names;
+}
+
+// La normalización al importar puede cambiar el orden de las propiedades de un punto.
+function comparisonJson(record: unknown) {
+  return JSON.stringify(record, (_, value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
+  });
 }
 
 export function planImport(local: Collection<SongInfo>, incoming: Collection, replace: boolean) {
@@ -102,7 +118,7 @@ export function planImport(local: Collection<SongInfo>, incoming: Collection, re
       ...data.sessions.map(s => [s.id, s.songId]),
       ...data.points.map(p => [p.value.sessionId, p.id]),
     ]) {
-      if (owners.has(key) && owners.get(key) !== id) throw new BackupError("Una sesión pertenece a otra canción.");
+      if (owners.has(key) && owners.get(key) !== id) throw new BackupError(msg("Una sesión pertenece a otra canción."));
       owners.set(key, id);
     }
   }
@@ -114,7 +130,7 @@ export function planImport(local: Collection<SongInfo>, incoming: Collection, re
     return entries.filter(t => {
       const old = index.get(t.id);
       if (!old) { added++; return true; }
-      if (JSON.stringify(t) === JSON.stringify(old)) { identical++; return false; }
+      if (comparisonJson(t) === comparisonJson(old)) { identical++; return false; }
       conflicts.push(label + " · " + names.get(owner(t)));
       return replace;
     });
@@ -126,9 +142,9 @@ export function planImport(local: Collection<SongInfo>, incoming: Collection, re
   identical += incoming.songs.length - songs.length;
   const updates = {
     songs,
-    sessions: changes(local.sessions, incoming.sessions, "Sesión", s => s.songId),
-    fingers: changes(local.fingers, incoming.fingers, "Digitación"),
-    points: changes(local.points, incoming.points, "Continuación"),
+    sessions: changes(local.sessions, incoming.sessions, msg("Sesión"), s => s.songId),
+    fingers: changes(local.fingers, incoming.fingers, msg("Digitación")),
+    points: changes(local.points, incoming.points, msg("Continuación")),
   };
   return { updates, conflicts, identical, added };
 }

@@ -19,8 +19,8 @@ El [primer roadmap](ROADMAP.md) recoge el rediseño y las pruebas de la PWA. Est
 - [x] Registrar los resúmenes al completar una canción o un tramo y al pausar un bucle. Excluir Escuchar y sesiones sin actividad.
 - [x] Mostrar fecha, canción, tipo de práctica, notas completadas, teclas equivocadas, acordes fuera de tiempo y vueltas. Actualizar la misma sesión al reanudar y volver a pausar un bucle.
 - [x] Abrir la canción desde una sesión si hay una copia guardada. Permitir borrar el historial sin quitar canciones.
-- [ ] Filtrar por canción y periodo. Añadir pistas, velocidad, límites A–B y tiempo efectivo tocando.
-- [ ] Comparar intentos del mismo tramo y mostrar los pasajes que siguen costando. Distinguir el modo de entrada para interpretar los fallos del micrófono.
+- [x] Filtrar por canción y periodo. Añadir pistas, velocidad, límites A–B y tiempo efectivo tocando. Completado en el [tercer roadmap](ROADMAP-3.md).
+- [x] Comparar intentos del mismo tramo y mostrar los pasajes que siguen costando. Distinguir el modo de entrada para interpretar los fallos del micrófono. Completado en el [tercer roadmap](ROADMAP-3.md).
 
 **Prueba de uso** — Tocar tres vueltas, pausar y reanudar. Al volver a pausar debe aparecer una sola sesión acumulada. Al reiniciar y terminar otra práctica debe aparecer una segunda sesión.
 

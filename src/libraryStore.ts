@@ -1,3 +1,6 @@
+import type { Progress } from "./practiceProgress";
+import type { PassageLog } from "./passageLog";
+
 export interface SongInfo {
   id: string;
   name: string;
@@ -20,6 +23,8 @@ export interface Session {
   wrong: number;
   timeouts: number;
   laps: number;
+  progress?: Progress;
+  groupErrors?: PassageLog;
 }
 
 // Separar los archivos evita leer todos los MIDI al mostrar la lista.

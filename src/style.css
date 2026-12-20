@@ -162,7 +162,7 @@ a.btn {
   accent-color: var(--accent);
 }
 
-#volumeValue {
+.audio-control output {
   min-width: 46px;
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -218,6 +218,16 @@ a.btn {
 #libraryList li { padding: 12px 0; border-top: 1px solid var(--line); }
 #libraryList small { display: block; color: var(--muted); margin: 4px 0 8px; }
 #libraryStatus:empty { margin: 0; }
+.history-filters { display: grid; grid-template-columns: minmax(0, 1fr) 165px; gap: 10px; }
+.history-filters label { min-width: 0; color: var(--muted); font-size: 14px; }
+.history-filters select { display: block; width: 100%; max-width: 100%; min-height: 44px; margin-top: 4px; }
+#historySummary { font-weight: 600; margin-bottom: 0; }
+#libraryList .trend { color: var(--accent); font-weight: 600; }
+#libraryList summary { cursor: pointer; color: var(--accent); font-size: 14px; padding: 8px 0; }
+#libraryList details { margin-bottom: 8px; }
+@media (max-width: 440px) {
+  .history-filters { grid-template-columns: minmax(0, 1fr); }
+}
 
 .help-btn {
   background: transparent;
@@ -275,6 +285,8 @@ a.btn {
   border-top: 1px solid var(--line);
   padding: 14px 0;
 }
+.settings-section .audio-control { min-height: 40px; }
+.settings-section .audio-control .toggle { min-width: 118px; }
 
 .settings h2, .settings h3 {
   margin: 0;
@@ -599,6 +611,7 @@ input[type="range"] {
 
 .option-picker {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   margin-bottom: 8px;
 }
@@ -819,6 +832,11 @@ input[type="range"] {
 }
 
 #practiceReportPrompt { color: #f5e6c9; }
+#recurringPassage { color: #b5d9ff; }
+#passageImprovement { color: var(--ok); }
+#rhythmTotals { color: var(--text); font-variant-numeric: tabular-nums; }
+#rhythmPanel .hint { margin: 4px 0; }
+#rhythmWindow { color: #93caff; }
 
 @media (max-width: 480px) {
   .report-actions { width: 100%; }

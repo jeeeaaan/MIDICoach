@@ -1,4 +1,5 @@
 import type { NoteEvent } from "./motor";
+import { BeatMap } from "./motor/beatMap";
 import type { ParsedSong, ParsedTrack } from "./midiFile";
 
 export function microphoneExercise(): ParsedSong {
@@ -11,6 +12,7 @@ export function microphoneExercise(): ParsedSong {
   })));
   return {
     name: "Prueba de micrófono", durationSec: groups.length, bpm: 60, totalNotes: notes.length,
+    beats: new BeatMap(480, [{ ticks: 0, bpm: 60 }], []),
     tracks: [{
       index: 0, name: "Acordes y melodía", program: 0, instrument: "acoustic grand piano",
       percussion: false, noteCount: notes.length, notes,
@@ -83,6 +85,7 @@ export function demoSong(): ParsedSong {
     name: "Himno a la alegría (prueba)",
     durationSec: 16 * beat,
     bpm: 100,
+    beats: new BeatMap(480, [{ ticks: 0, bpm: 100 }], []),
     totalNotes: right.noteCount + left.noteCount,
     tracks: [right, left],
     percussion: [drums],

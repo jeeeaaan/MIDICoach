@@ -1,3 +1,4 @@
+import { bindPageLanguage, locale, msg, noteCount, readLanguage, secondsFormat, setLanguage, songTitle, translatedNotice } from "./i18n";
 import "./style.css";
 import type { PlayableNote } from "./audio/backing";
 import { MicInput } from "./audio/micInput";
@@ -32,14 +33,18 @@ import {
   saveRange,
 } from "./keyboardRange";
 import { MidiParseError, parseMidi } from "./midiFile";
-import type { ParsedSong } from "./midiFile";
+import type { ParsedSong, ParsedTrack } from "./midiFile";
 import { MidiInput } from "./midiInput";
 import type { StatusKind } from "./midiInput";
 import { noteName } from "./noteNames";
-import { PracticeReport } from "./practiceReport";
+import { passageErrors, PracticeReport } from "./practiceReport";
+import { MATCH_MS, ON_TIME_MS } from "./motor/rhythm";
 import { readPoint, writePoint, type ResumePoint } from "./resume";
 import { setupLibrary } from "./library";
-import { saveSession, type LibrarySong } from "./libraryStore";
+import { saveSession, transaction, type LibrarySong, type Session } from "./libraryStore";
+import { inputs, practiceKey } from "./history";
+import { errorLabels, passageTrends } from "./passageReview";
+import { ProgressTracker, rhythmErrors, rhythmSummary, type PracticeInput, type Progress } from "./practiceProgress";
 import { PracticeSection } from "./practiceSection";
 import { registerServiceWorker } from "./pwa";
 import { Stage } from "./stage";
@@ -49,6 +54,13 @@ const $ = <T extends HTMLElement>(id: string): T => {
   if (!el) throw new Error(`Falta #${id}`);
   return el as T;
 };
+
+const language = $<HTMLSelectElement>("language");
+const renderPage = bindPageLanguage();
+const initialLanguage = readLanguage();
+language.value = initialLanguage;
+setLanguage(initialLanguage);
+renderPage();
 
 const els = {
   file: $<HTMLInputElement>("file"),
@@ -83,6 +95,8 @@ const els = {
   audio: $<HTMLInputElement>("audio"),
   audioLabel: $("audioLabel"),
   volume: $<HTMLInputElement>("volume"),
+  metronome: $<HTMLInputElement>("metronome"),
+  metronomeVolume: $<HTMLInputElement>("metronomeVolume"),
   lastKey: $("lastKey"),
   message: $("message"),
   songInfo: $("songInfo"),
@@ -97,10 +111,14 @@ const els = {
   listenTime: $("listenTime"),
   expectedStat: $("expectedStat"),
   practiceCountIn: $<HTMLInputElement>("practiceCountIn"),
+  rhythm: $<HTMLInputElement>("practiceRhythm"),
+  rhythmTotals: $("rhythmTotals"),
   countInDisplay: $("countInDisplay"),
   practiceReport: $("practiceReport"),
   reportDetails: $<HTMLDetailsElement>("practiceReportDetails"),
   reviewPassage: $<HTMLButtonElement>("reviewPassage"),
+  recurrence: $("recurringPassage"),
+  improvement: $("passageImprovement"),
   playAgain: $<HTMLButtonElement>("playAgain"),
   practiceReportTotals: $("practiceReportTotals"),
   practiceReportPassages: $("practiceReportPassages"),
@@ -137,11 +155,11 @@ const els = {
 };
 
 const STATE_LABEL: Record<EngineState, string> = {
-  idle: "Listo",
-  running: "Reproduciendo",
-  waiting: "Esperando tu nota",
-  paused: "En pausa",
-  finished: "Completada",
+  get idle() { return msg("Listo"); },
+  get running() { return msg("Reproduciendo"); },
+  get waiting() { return msg("Esperando tu nota"); },
+  get paused() { return msg("En pausa"); },
+  get finished() { return msg("Completada"); },
 };
 
 const stage = new Stage(els.canvas);
@@ -181,6 +199,8 @@ let sessionId = "";
 const resumePrompt = $("resumePrompt");
 let storageWarning = false;
 let checkpoint: (() => void) | null = null;
+let progress: ProgressTracker | null = null;
+let noteSource: PracticeInput = "midi";
 let fingeringKey = "";
 let songFingering: SongFingering = readSongFingering(null, null, false);
 let fingerings = visibleFingering(songFingering);
@@ -191,6 +211,14 @@ let editingNote: { time: number; id: string } | null = null;
 const practiceReport = new PracticeReport();
 let practiceRate = 1;
 let lastCountInBeat = 0;
+const timingLabels = {
+  get onTime() { return msg("A tiempo"); },
+  get early() { return msg("Anticipación"); },
+  get late() { return msg("Retraso"); },
+  get missed() { return msg("Omisión"); },
+};
+let lastTiming: keyof typeof timingLabels = "onTime";
+let timingUntil = 0;
 
 // ---------- Mensajes ----------
 
@@ -259,14 +287,15 @@ function offerResume(): void {
   const point = readPoint(currentSongId);
   resumePrompt.hidden = !point || mode !== "practice";
   if (!point) return;
-  const part = point.section ? (point.section.repeat ? "Repetición" : "Tramo") : "Canción";
-  $("resumeDetails").textContent = `Última práctica · ${formatDuration(point.time)} · ${part} · ${point.rate * 100} %`;
+  const part = point.section ? (point.section.repeat ? msg("Repetición") : msg("Tramo")) : msg("Canción");
+  const style = point.progress?.mode === "rhythm" ? msg("Ritmo") : msg("A tu ritmo");
+  $("resumeDetails").textContent = msg("Última práctica · {0} · {1} · {2} · {3} %", style, formatDuration(point.time), part, point.rate * 100);
 }
 
 function persistPoint(point: ResumePoint | null): void {
   if (!writePoint(currentSongId, point) && !storageWarning) {
     storageWarning = true;
-    say("No se pudo actualizar el punto de práctica. Revisa el almacenamiento del navegador.", "info");
+    say(msg("No se pudo actualizar el punto de práctica. Revisa el almacenamiento del navegador."), "info");
   }
 }
 
@@ -274,7 +303,7 @@ $("continuePractice").addEventListener("click", () => {
   const point = readPoint(currentSongId);
   if (!song || !point || !point.tracks.every(id => song?.tracks.some(t => t.index === id))) {
     resumePrompt.hidden = true;
-    say("El punto guardado ya no está disponible.", "info");
+    say(msg("El punto guardado ya no está disponible."), "info");
     return;
   }
   selectedTracks.clear();
@@ -283,8 +312,11 @@ $("continuePractice").addEventListener("click", () => {
   els.practiceSpeed.value = String(point.rate);
   practiceSection.reset();
   els.practiceCountIn.checked = point.countIn;
+  els.rhythm.checked = point.progress?.mode === "rhythm";
+  if (els.rhythm.checked && inputMode === "mic") setInputMode("midi");
   renderTracks();
   buildSession(point);
+  updateAudioControls();
   setOptionsOpen(false);
   els.play.focus();
 });
@@ -329,25 +361,32 @@ function buildListenBacking(): PlayableNote[] {
   return out;
 }
 
+function inRhythm(): boolean {
+  return mode === "practice" && els.rhythm.checked;
+}
+
 function updateAudioControls(): void {
+  $("metronomeHint").textContent = !SongAudio.supported() ? msg("Este navegador no admite Web Audio.") :
+    inputMode === "mic" ? msg("Usa audífonos para que el micrófono no detecte el clic.") :
+    msg("Sigue el pulso del MIDI aunque el audio de la canción esté apagado.");
   const available =
-    SongAudio.supported() && (mode === "listen" || (physicalConnected && inputMode === "midi"));
+    SongAudio.supported() && (mode === "listen" || ((physicalConnected || inRhythm()) && inputMode === "midi"));
   if (!available && audio.enabled) audio.disable();
   els.audio.disabled = !available;
   if (!available) els.audio.checked = false;
   els.volume.disabled = !els.audio.checked;
   els.listenAudio.disabled = !available;
   els.listenAudio.setAttribute("aria-pressed", String(els.audio.checked));
-  els.listenAudio.title = els.audio.checked ? "Silenciar la canción" : "Activar el sonido de la canción";
+  els.listenAudio.title = els.audio.checked ? msg("Silenciar la canción") : msg("Activar el sonido de la canción");
   els.audioLabel.title = !SongAudio.supported()
-    ? "Este navegador no admite audio web"
+    ? msg("Este navegador no admite audio web")
     : mode === "listen"
-      ? "Escucha todas las pistas por las bocinas o audífonos, sin necesidad de un piano MIDI"
+      ? msg("Escucha todas las pistas por las bocinas o audífonos, sin necesidad de un piano MIDI")
       : inputMode === "mic"
-        ? "No disponible con el micrófono (evita el eco)"
-        : physicalConnected
-          ? "Escucha la canción por las bocinas o audífonos de la computadora"
-          : "Conecta un teclado MIDI para activar el audio";
+        ? msg("No disponible con el micrófono (evita el eco)")
+        : physicalConnected || inRhythm()
+          ? msg("Escucha la canción por las bocinas o audífonos de la computadora")
+          : msg("Conecta un teclado MIDI para activar el audio");
   $("audioHint").textContent = available ? "" : els.audioLabel.title;
   $("audioHint").hidden = available;
 }
@@ -360,7 +399,7 @@ els.audio.addEventListener("change", async () => {
       await audio.enable();
     } catch {
       els.audio.checked = false;
-      say("No se pudo activar el audio. Revisa que el navegador permita reproducir sonido.", "error");
+      say(msg("No se pudo activar el audio. Revisa que el navegador permita reproducir sonido."), "error");
     }
   } else {
     audio.disable();
@@ -369,7 +408,24 @@ els.audio.addEventListener("change", async () => {
 });
 els.volume.addEventListener("input", () => {
   audio.setVolume(Number(els.volume.value) / 100);
-  $("volumeValue").textContent = els.volume.value + " %";
+  $("volumeValue").textContent = msg("{0} %", els.volume.value);
+});
+
+els.metronome.disabled = !SongAudio.supported();
+els.metronome.addEventListener("change", async () => {
+  els.metronomeVolume.disabled = !els.metronome.checked;
+  try {
+    await audio.setMetronome(els.metronome.checked);
+  } catch {
+    els.metronome.checked = false;
+    els.metronomeVolume.disabled = true;
+    await audio.setMetronome(false);
+    say(msg("No se pudo activar el metrónomo. Revisa los permisos de audio."), "error");
+  }
+});
+els.metronomeVolume.addEventListener("input", () => {
+  audio.setClickVolume(Number(els.metronomeVolume.value) / 100);
+  $("metronomeValue").textContent = msg("{0} %", els.metronomeVolume.value);
 });
 
 // ---------- Rango del teclado y adaptación de octavas ----------
@@ -380,13 +436,13 @@ let deviceName: string | null = null;
 function renderKeysSelect(): void {
   els.keys.replaceChildren();
   for (const p of KEYBOARD_PRESETS) {
-    const label = p.keys === 88 ? "88 teclas (sin adaptar)" : `${p.keys} teclas`;
+    const label = p.keys === 88 ? msg("88 teclas (sin adaptar)") : msg("{0} teclas", p.keys);
     els.keys.append(new Option(label, String(p.keys)));
   }
   const preset = presetForRange(keyRange);
   if (preset) els.keys.value = String(preset.keys);
   else {
-    els.keys.append(new Option(`Calibrado: ${describeRange(keyRange)}`, "custom"));
+    els.keys.append(new Option(msg("Calibrado: {0}", describeRange(keyRange)), "custom"));
     els.keys.value = "custom";
   }
 }
@@ -394,6 +450,7 @@ function renderKeysSelect(): void {
 function setRange(range: KeyRange, persist: boolean): void {
   const offered = !resumePrompt.hidden;
   const active = engine instanceof PracticeEngine && ["paused", "running", "waiting"].includes(engine.getSnapshot().state);
+  if (active) checkpoint?.();
   const point = active ? readPoint(currentSongId) : null;
   keyRange = range;
   if (persist) saveRange(deviceName, range);
@@ -402,26 +459,31 @@ function setRange(range: KeyRange, persist: boolean): void {
   if (offered) offerResume();
 }
 
+let currentAdaptation: AdaptationReport | null = null;
 function showAdaptation(report: AdaptationReport): void {
+  currentAdaptation = report;
   if (report.adaptedNotes === 0 && report.omittedNotes === 0) {
     els.adapt.hidden = true;
     return;
   }
   const parts: string[] = [];
   if (report.adaptedNotes > 0) {
-    const oct = report.maxOctaves === 1 ? "una octava" : `hasta ${report.maxOctaves} octavas`;
+    const oct = report.maxOctaves === 1 ? msg("una octava") : msg("hasta {0} octavas", report.maxOctaves);
     const count = report.adaptedNotes;
-    parts.push(`${count === 1 ? "se movió 1 nota" : `se movieron ${count} notas`} ${oct}`);
+    parts.push(`${count === 1 ? msg("se movió 1 nota") : msg("se movieron {0} notas", count)} ${oct}`);
   }
   if (report.omittedNotes > 0) {
-    parts.push(
-      `${report.omittedNotes} de ${report.totalNotes} notas no caben y se omiten ` +
-        (mode === "listen"
-          ? "(se ven en rojo y siguen sonando con su altura original)"
-        : "(se ven en rojo y no detienen la práctica)"),
-    );
+    if (report.omittedNotes === 1) {
+      parts.push(msg("Se omite 1 nota de {0} por estar fuera de rango ", report.totalNotes) +
+        (mode === "listen" ? msg("(se ve en rojo y suena con su altura original)") :
+          msg("(se ve en rojo y no detiene la práctica)")));
+    } else {
+      parts.push(msg("{0} de {1} notas no caben y se omiten ", report.omittedNotes, report.totalNotes) +
+        (mode === "listen" ? msg("(se ven en rojo y siguen sonando con su altura original)") :
+          msg("(se ven en rojo y no detienen la práctica)")));
+    }
   }
-  const text = `Canción adaptada a tu teclado de ${describeRange(keyRange)}: ${parts.join("; ")}.`;
+  const text = msg("Canción adaptada a tu teclado de {0}: {1}.", describeRange(keyRange), parts.join("; "));
   els.adapt.textContent = text;
   els.adapt.hidden = false;
 }
@@ -436,13 +498,13 @@ let calibration: { step: "low" | "high"; low: number } | null = null;
 
 function endCalibration(): void {
   calibration = null;
-  els.calibrate.textContent = "Calibrar";
+  els.calibrate.textContent = msg("Calibrar");
 }
 
 els.calibrate.addEventListener("click", () => {
   if (calibration) {
     endCalibration();
-    say("Calibración cancelada.", "info");
+    say(msg("Calibración cancelada."), "info");
     return;
   }
   if (engine) {
@@ -451,41 +513,49 @@ els.calibrate.addEventListener("click", () => {
   }
   calibration = { step: "low", low: 0 };
   setSettingsOpen(false);
-  els.calibrate.textContent = "Cancelar calibración";
-  say("Calibración: pulsa en tu piano la tecla MÁS GRAVE (la de más a la izquierda).", "info");
+  els.calibrate.textContent = msg("Cancelar calibración");
+  say(msg("Calibración: pulsa en tu piano la tecla MÁS GRAVE (la de más a la izquierda)."), "info");
 });
 
 function calibrationKey(midi: number): void {
   if (!calibration) return;
   if (calibration.step === "low") {
     calibration = { step: "high", low: midi };
-    say(`Tecla grave: ${noteName(midi)}. Ahora pulsa la tecla MÁS AGUDA (la de más a la derecha).`, "info");
+    say(msg("Tecla grave: {0}. Ahora pulsa la tecla MÁS AGUDA (la de más a la derecha).", noteName(midi)), "info");
     return;
   }
   const range = { lo: calibration.low, hi: midi };
   if (!isUsableRange(range)) {
     say(
       midi <= calibration.low
-        ? "La tecla aguda debe estar a la derecha de la grave. Pulsa de nuevo la más aguda."
-        : "El rango es demasiado corto (mínimo 12 teclas). Pulsa de nuevo la tecla más aguda.",
+        ? msg("La tecla aguda debe estar a la derecha de la grave. Pulsa de nuevo la más aguda.")
+        : msg("El rango es demasiado corto (mínimo 12 teclas). Pulsa de nuevo la tecla más aguda."),
       "error",
     );
     return;
   }
   endCalibration();
   setRange(range, true);
-  say(`Teclado calibrado: ${describeRange(range)}.`, "ok");
+  say(msg("Teclado calibrado: {0}.", describeRange(range)), "ok");
+}
+
+function trackTitle(track: ParsedTrack) {
+  if (track.unnamed) return msg("Pista {0}", track.index + 1);
+  if (currentSongId === DEMO_FINGERING_KEY) {
+    return track.name === "Mano izquierda (acordes)" ? msg("Mano izquierda (acordes)") : msg("Mano derecha (melodía)");
+  }
+  return currentSongId === "mic-exercise-v1" ? msg("Acordes y melodía") : track.name;
 }
 
 function renderSongInfo(): void {
   if (!song) return;
   const bpm = song.bpm ? ` · ${song.bpm} BPM` : "";
   const strong = document.createElement("strong");
-  strong.textContent = song.name;
+  strong.textContent = songTitle(currentSongId, song.name);
   els.songInfo.replaceChildren(
     strong,
-    ` · ${formatDuration(song.durationSec)}${bpm} · ${song.totalNotes} notas · ` +
-      `${song.tracks.length} ${song.tracks.length === 1 ? "pista" : "pistas"}`,
+    ` · ${formatDuration(song.durationSec)}${bpm} · ${noteCount(song.totalNotes)} · ` +
+      `${song.tracks.length} ${song.tracks.length === 1 ? msg("pista") : msg("pistas")}`,
   );
 }
 
@@ -503,15 +573,15 @@ function renderTracks(): void {
       else if (selectedTracks.size > 1) selectedTracks.delete(t.index);
       else {
         box.checked = true;
-        say("Debe quedar al menos una pista seleccionada.", "info");
+        say(msg("Debe quedar al menos una pista seleccionada."), "info");
         return;
       }
       rebuildEngine();
     });
     const name = document.createElement("span");
-    name.textContent = t.name;
+    name.textContent = trackTitle(t);
     const small = document.createElement("small");
-    small.textContent = `${t.noteCount} notas`;
+    small.textContent = noteCount(t.noteCount);
     label.append(box, name, small);
     els.tracks.append(label);
   }
@@ -523,6 +593,7 @@ function rebuildEngine(): void {
 
 function buildSession(point?: ResumePoint): void {
   checkpoint = null;
+  progress = null;
   resumePrompt.hidden = true;
   closeFingeringEditor();
   resetPracticeFeedback();
@@ -549,6 +620,7 @@ function buildSession(point?: ResumePoint): void {
   const sessionNotes = section?.notes ?? notes;
   const inSection = (note: { time: number }) => !section || (note.time >= section.from && note.time <= section.to);
   const sessionOmitted = section ? omitted.filter(inSection) : omitted;
+  const countInBeatSec = section && els.practiceCountIn.checked ? song.beats.beatSecondsAt(section.from) : undefined;
   let next: PracticeEngine | ListenEngine;
   if (mode === "listen") {
     next = new ListenEngine(notes, song.durationSec);
@@ -556,20 +628,28 @@ function buildSession(point?: ResumePoint): void {
     audio.setBacking(buildListenBacking());
   } else {
     const practice = new PracticeEngine(sessionNotes, {
+      rhythm: inRhythm(),
       repeat: section?.repeat,
       leadInSec: section ? 0 : undefined,
-      countInBeatSec: section && els.practiceCountIn.checked ? 60 / (song.bpm ?? 120) : undefined,
+      countInBeatSec,
     });
     practice.setRate(practiceRate);
+    const tracker = new ProgressTracker({
+      rhythm: inRhythm(),
+      tracks: [...selectedTracks], range: keyRange, countIn: Boolean(section && els.practiceCountIn.checked),
+      section: section ? { from: section.from, to: section.to } : null,
+    });
+    progress = tracker;
     practice.setSequentialChord(inputMode === "mic" && els.micSequential.checked);
     if (point) {
       if (practice.restorePaused(point.time, point.errors)) {
         practiceReport.restore(point.report);
+        tracker.restore(point.progress);
         sessionId = point.sessionId;
         $("laps").textContent = String(practiceReport.laps);
         audio.seek(practice.getSnapshot().time);
       } else {
-        say("No hay notas disponibles en este rango. Prueba otro teclado.", "info");
+        say(msg("No hay notas disponibles en este rango. Prueba otro teclado."), "info");
       }
     }
     checkpoint = () => {
@@ -582,6 +662,7 @@ function buildSession(point?: ResumePoint): void {
         time: group.time, errors: snap.currentGroup ? snap.errors : 0,
         tracks: [...selectedTracks], rate: practiceRate, sessionId,
         countIn: els.practiceCountIn.checked, report: practiceReport.snapshot(),
+        progress: tracker.snapshot(),
         section: section ? { from: section.from, to: section.to, repeat: section.repeat } : undefined,
       });
     };
@@ -590,16 +671,27 @@ function buildSession(point?: ResumePoint): void {
     const backing = buildBacking(sessionOmitted);
     audio.setBacking(section ? backing.filter(inSection) : backing);
     unsubscribe = practice.subscribe((ev) => {
+      if (ev.type === "stateChange" && ev.state === "paused") syncAudio(practice.getSnapshot());
+      if (ev.type === "stateChange" || ev.type === "loopRestarted") tracker.sync(practice.getSnapshot(), practiceRate);
+      if (ev.type === "noteMatched" || ev.type === "wrongNote") {
+        tracker.recordInput(noteSource, inputMode === "mic" ? Number(els.micTolerance.value) : null);
+      }
       practiceReport.record(ev);
+      if (ev.type === "groupCompleted" && ev.timing) {
+        tracker.recordTiming(ev.timing);
+        lastTiming = ev.timing;
+        timingUntil = performance.now() + 700;
+      }
       if (ev.type === "groupCompleted" && ev.group.index === practice.groups.length - 1) {
-        practiceReport.laps++;
+        practiceReport.finishLap();
+        tracker.completeLap(practiceReport.wrong + practiceReport.timeouts);
         $("laps").textContent = String(practiceReport.laps);
       }
       if (ev.type === "finished") persistPoint(null);
       else if (ev.type === "groupCompleted" || ev.type === "wrongNote" || ev.type === "chordWindowExpired" ||
         (ev.type === "stateChange" && (ev.previous === "idle" || ev.state === "paused"))) checkpoint?.();
       if (ev.type === "stateChange" && section?.repeat) {
-        if (ev.state === "paused") showPracticeReport(practice, "repeat");
+        if (ev.state === "paused") showPracticeReport(practice, "repeat", tracker.snapshot());
         else els.practiceReport.hidden = true;
       }
       if (ev.type === "noteMatched") {
@@ -612,14 +704,19 @@ function buildSession(point?: ResumePoint): void {
         }
       } else if (ev.type === "wrongNote") wrongUntil.set(ev.midi, performance.now() + 350);
       else if (ev.type === "loopRestarted") {
+        timingUntil = 0;
         audio.seek(practice.getSnapshot().time);
         wrongUntil.clear();
       } else if (ev.type === "finished") {
-        showPracticeReport(practice, section ? "section" : "song");
+        showPracticeReport(practice, section ? "section" : "song", tracker.snapshot());
       }
     });
   }
   engine = next;
+  audio.setClickTrack({
+    beats: song.beats, from: section?.from ?? 0, countInBeatSec,
+    to: mode === "listen" ? song.durationSec - 1e-5 : next.groups.at(-1)?.time ?? 0,
+  });
   updateMicRange();
   stage.setNotes(sessionNotes, next.groups, sessionOmitted, notes);
   els.play.disabled = false;
@@ -628,12 +725,20 @@ function buildSession(point?: ResumePoint): void {
 }
 
 function updateModeControls(): void {
+  const rhythm = inRhythm();
+  els.rhythm.disabled = inputMode === "mic";
+  $("rhythmMic").hidden = inputMode !== "mic";
+  $("rhythmWindow").hidden = !rhythm;
+  $("rhythmWindow").textContent = msg("A tiempo hasta ±{0} ms. Antes o después, hasta ±{1} ms, cuenta como anticipación o retraso. Cada acorde incompleto se cuenta como una omisión.", ON_TIME_MS, MATCH_MS);
+  $("noteLabel").textContent = rhythm ? msg("Evaluadas") : msg("Notas");
+  $("noteStat").title = rhythm ? msg("Notas evaluadas, incluidas las omisiones") : msg("Notas completadas / total de notas");
+  $("errorStat").title = rhythm ? msg("Anticipaciones, retrasos, omisiones y teclas equivocadas") : msg("Teclas equivocadas desde el inicio");
   els.mode.value = mode;
-  $("optionsLabel").textContent = mode === "listen" ? "Pistas" : "Opciones";
-  practiceOptionsTitle.title = mode === "listen" ? "Pistas de la canción" : "Opciones de práctica";
+  $("optionsLabel").textContent = mode === "listen" ? msg("Pistas") : msg("Opciones");
+  practiceOptionsTitle.title = mode === "listen" ? msg("Pistas de la canción") : msg("Opciones de práctica");
   optionPicker.hidden = mode !== "practice";
   if (mode === "listen") selectOptionsPanel("tracks");
-  els.tracks.setAttribute("aria-label", mode === "listen" ? "Pistas de la canción" : "Pistas a practicar");
+  els.tracks.setAttribute("aria-label", mode === "listen" ? msg("Pistas de la canción") : msg("Pistas a practicar"));
   els.practiceSpeed.hidden = mode !== "practice" || !song;
   els.listenAudio.hidden = mode !== "listen";
   els.listenTime.hidden = mode !== "listen";
@@ -645,22 +750,27 @@ function updateModeControls(): void {
   els.seek.max = String(song?.durationSec ?? 0);
   els.editFingering.disabled = playableNotes.length === 0;
   const micOption = els.inputMode.querySelector<HTMLOptionElement>('option[value="mic"]');
-  if (micOption) micOption.disabled = mode === "listen" || !MicInput.supported();
+  if (micOption) {
+    if (!MicInput.supported()) micOption.title = msg("Este navegador no permite usar el micrófono");
+    micOption.disabled = rhythm || mode === "listen" || !MicInput.supported();
+    micOption.textContent = rhythm ? msg("Micrófono (desactiva Ritmo)") : msg("Micrófono (experimental)");
+  }
   els.progress.parentElement?.setAttribute(
     "title",
-    mode === "listen" ? "Posición y duración de la canción" : "Porcentaje de notas completadas",
+    mode === "listen" ? msg("Posición y duración de la canción") : rhythm ? msg("Porcentaje de notas evaluadas") : msg("Porcentaje de notas completadas"),
   );
   for (const box of els.tracks.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) {
     box.disabled = mode === "listen";
     box.closest("label")?.setAttribute(
       "title",
-      mode === "listen" ? "Las pistas se seleccionan solo para Practicar; Escuchar muestra y reproduce todas" : "Pista que quieres practicar",
+      mode === "listen" ? msg("Las pistas se seleccionan solo para Practicar; Escuchar muestra y reproduce todas") : msg("Pista que quieres practicar"),
     );
   }
 }
 
 function setMode(next: AppMode): void {
   if (next === mode) return;
+  checkpoint?.();
   if (next === "listen" && inputMode === "mic") setInputMode("midi");
   mode = next;
   pressed.clear();
@@ -676,7 +786,7 @@ els.mode.addEventListener("change", () => setMode(els.mode.value === "listen" ? 
 async function openFile(file: File): Promise<boolean> {
   const request = ++songRequest;
   if (!/\.midi?$/i.test(file.name)) {
-    say("Selecciona un archivo con extensión .mid o .midi.", "error");
+    say(msg("Selecciona un archivo con extensión .mid o .midi."), "error");
     return false;
   }
   try {
@@ -684,12 +794,12 @@ async function openFile(file: File): Promise<boolean> {
     if (request !== songRequest) return false;
     const parsed = parseMidi(data, file.name);
     loadSong(parsed, midiFingeringKey(data), { data, fileName: file.name });
-    say(`Cargado: ${parsed.name}.`, "ok");
+    say(msg("Cargado: {0}.", parsed.name), "ok");
     return true;
   } catch (err) {
     if (request !== songRequest) return false;
     say(
-      err instanceof MidiParseError ? err.message : "No se pudo abrir el archivo seleccionado.",
+      err instanceof MidiParseError ? err.message : msg("No se pudo abrir el archivo seleccionado."),
       "error",
     );
     return false;
@@ -781,7 +891,7 @@ function closeFingeringEditor(): void {
   els.fingeringFragment.checked = false;
   els.fingeringBounds.hidden = true;
   els.fingeringEditor.hidden = true;
-  els.editFingering.textContent = "Editar digitación";
+  els.editFingering.textContent = msg("Editar digitación");
   els.editFingering.setAttribute("aria-expanded", "false");
   els.fingeringStatus.hidden = true;
 }
@@ -808,7 +918,7 @@ function refreshMissingFingers(): void {
   }
   const count = missingFingerIndices.length;
   els.nextMissingFinger.disabled = count === 0;
-  els.missingFingerCount.textContent = count === 1 ? "1 nota pendiente" : `${count} notas pendientes`;
+  els.missingFingerCount.textContent = count === 1 ? msg("1 nota pendiente") : msg("{0} notas pendientes", count);
 }
 
 els.nextMissingFinger.addEventListener("click", () => {
@@ -833,7 +943,7 @@ function selectAutomaticHand(): void {
   const guess = track.name.startsWith("Mano izquierda") ? "left" : "right";
   els.automaticHand.value = saved?.hand ?? (hands.size > 1 ? "both" : hands.values().next().value ?? guess);
   fingeringMessage(!saved && hands.size && notes.length < track.noteCount
-    ? "Hay notas fuera del teclado. Vuelve a generar la pista o el fragmento para adaptar las sugerencias." : "");
+    ? msg("Hay notas fuera del teclado. Vuelve a generar la pista o el fragmento para adaptar las sugerencias.") : "");
 }
 
 function selectedFingeringTrackNotes(): NoteEvent[] {
@@ -847,8 +957,9 @@ function updateFingeringBounds(): void {
   if (!els.fingeringFragment.checked) return;
   const start = document.createDocumentFragment();
   const end = document.createDocumentFragment();
+  const format = secondsFormat(3);
   for (const group of fingeringGroups(selectedFingeringTrackNotes())) {
-    const time = group.time.toFixed(3);
+    const time = format.format(group.time);
     const names = group.midis.map(noteName).join(" + ");
     const label = `${time} s · ${names}`;
     start.append(new Option(label, String(group.time)));
@@ -887,22 +998,38 @@ function repetitionPlan() {
   return previewRepetitions(groups, Number(els.patternEnd.value), songFingering);
 }
 
-$("previewRepetitions").addEventListener("click", () => {
+function renderRepetitions() {
   const { changed, matched, edits } = repetitionPlan();
   els.repetitionPreview.textContent = els.patternEnd.selectedIndex < 0
-    ? "Elige un tramo con un final igual o posterior al inicio."
-    : `Repeticiones encontradas: ${matched}. Con cambios: ${changed}. Notas que se actualizarán: ${edits.size}.`;
+    ? msg("Elige un tramo con un final igual o posterior al inicio.")
+    : msg("Repeticiones encontradas: {0}. Con cambios: {1}. Notas que se actualizarán: {2}.", matched, changed, edits.size);
   els.repetitionPreview.hidden = false;
   els.applyRepetitions.hidden = edits.size === 0;
-});
+}
+
+$("previewRepetitions").addEventListener("click", renderRepetitions);
 
 els.applyRepetitions.addEventListener("click", () => {
   if (els.applyRepetitions.hidden) return;
   const { edits, changed } = repetitionPlan();
   for (const [id, value] of edits) songFingering.manual.set(id, value);
-  persistFingering(`Repeticiones actualizadas: ${changed}. Notas cambiadas: ${edits.size}.`);
+  persistFingering(msg("Repeticiones actualizadas: {0}. Notas cambiadas: {1}.", changed, edits.size));
   selectFingeringNote();
 });
+
+function renderEditorOptions(song: ParsedSong) {
+  const tracks = song.tracks.filter((track) => selectedTracks.has(track.index));
+  const trackNames = new Map(tracks.map((track) => [track.index, trackTitle(track)]));
+  const options = document.createDocumentFragment();
+  const format = secondsFormat(2);
+  for (const [index, note] of editorNotes.entries()) {
+    const seconds = format.format(note.time);
+    options.append(new Option(`${index + 1}. ${noteName(note.midi)} · ${seconds} s · ${trackNames.get(note.track ?? -1) ?? ""}`, note.sourceId));
+  }
+  els.fingeringNote.replaceChildren(options);
+  refreshMissingFingers();
+  els.fingeringTrack.replaceChildren(...tracks.map((track) => new Option(trackTitle(track), String(track.index))));
+}
 
 els.editFingering.addEventListener("click", () => {
   if (editingNote) {
@@ -913,24 +1040,15 @@ els.editFingering.addEventListener("click", () => {
   const snap = engine.getSnapshot();
   if (snap.state === "running" || snap.state === "waiting") engine.pause();
   if (calibration) endCalibration();
-  const tracks = song.tracks.filter((track) => selectedTracks.has(track.index));
-  const trackNames = new Map(tracks.map((track) => [track.index, track.name]));
   editorNotes = [...playableNotes].sort((a, b) => a.time - b.time || a.midi - b.midi);
-  const options = document.createDocumentFragment();
-  for (const [index, note] of editorNotes.entries()) {
-    const seconds = note.time.toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    options.append(new Option(`${index + 1}. ${noteName(note.midi)} · ${seconds} s · ${trackNames.get(note.track ?? -1) ?? ""}`, note.sourceId));
-  }
-  els.fingeringNote.replaceChildren(options);
-  refreshMissingFingers();
+  renderEditorOptions(song);
   const nextIndex = editorNotes.findIndex((note) => note.time >= snap.time);
   els.fingeringNote.selectedIndex = nextIndex < 0 ? editorNotes.length - 1 : nextIndex;
   selectFingeringNote();
-  els.fingeringTrack.replaceChildren(...tracks.map((track) => new Option(track.name, String(track.index))));
-  els.fingeringTrack.value = String(editorNotes[els.fingeringNote.selectedIndex]?.track ?? tracks[0]?.index);
+  els.fingeringTrack.value = String(editorNotes[els.fingeringNote.selectedIndex]?.track ?? els.fingeringTrack.options[0]?.value);
   selectAutomaticHand();
   els.fingeringEditor.hidden = false;
-  els.editFingering.textContent = "Cerrar editor";
+  els.editFingering.textContent = msg("Cerrar editor");
   els.editFingering.setAttribute("aria-expanded", "true");
   practiceOptions.scrollIntoView({ block: "nearest" });
   els.fingeringNote.focus();
@@ -959,7 +1077,7 @@ function persistFingering(message = ""): void {
   try {
     localStorage.setItem(fingeringKey, serializeSongFingering(songFingering));
   } catch {
-    fingeringMessage("El navegador no pudo guardar la digitación. Los cambios están disponibles durante esta sesión.");
+    fingeringMessage(msg("El navegador no pudo guardar la digitación. Los cambios están disponibles durante esta sesión."));
     return;
   }
   fingeringMessage(message);
@@ -991,7 +1109,7 @@ els.generateFingering.addEventListener("click", () => {
   if (!editingNote || els.fingeringTrack.value === "") return;
   const notes = selectedFingeringTrackNotes();
   if (notes.length === 0) {
-    fingeringMessage("Esta pista no tiene notas tocables en el rango actual.");
+    fingeringMessage(msg("Esta pista no tiene notas tocables en el rango actual."));
     return;
   }
   const hand = els.automaticHand.value as GenerationHand;
@@ -999,30 +1117,33 @@ els.generateFingering.addEventListener("click", () => {
     ? { start: Number(els.fingeringStart.value), end: Number(els.fingeringEnd.value) }
     : undefined;
   if (fragment && fragment.start > fragment.end) {
-    fingeringMessage("Elige un final igual o posterior al inicio del fragmento.");
+    fingeringMessage(msg("Elige un final igual o posterior al inicio del fragmento."));
     return;
   }
 
   const { applied, skipped } = generateTrackFingering(
     songFingering, notes, Number(els.fingeringTrack.value), keyRange, hand, fragment,
   );
-  const coverage = skipped > 0 ? ` Notas sin propuesta: ${skipped}.` : "";
-  persistFingering(`Sugerencias aplicadas: ${applied}.${coverage}`);
+  const coverage = skipped > 0 ? msg(" Notas sin propuesta: {0}.", skipped) : "";
+  persistFingering(msg("Sugerencias aplicadas: {0}.{1}", applied, coverage));
   selectFingeringNote();
 });
 
 // ---------- Piano (RF-03) ----------
 
 /** Teclas del piano MIDI o del teclado en pantalla. En modo micrófono no avanzan la práctica. */
-function noteOn(midi: number): void {
+let lastKey: number | null = null;
+function noteOn(midi: number, source: "midi" | "screen", timestamp?: number): void {
   pressed.add(midi);
-  els.lastKey.textContent = `Tecla: ${noteName(midi)} (${midi})`;
+  lastKey = midi;
+  els.lastKey.textContent = msg("Tecla: {0} ({1})", noteName(midi), midi);
   if (calibration) {
     calibrationKey(midi);
     return;
   }
   if (mode === "practice" && inputMode === "midi" && engine instanceof PracticeEngine) {
-    engine.noteOn(midi, performance.now());
+    noteSource = source;
+    engine.noteOn(midi, inRhythm() ? timestamp : performance.now());
   }
 }
 
@@ -1063,10 +1184,10 @@ async function refreshMicDevices(): Promise<void> {
     const devices = await navigator.mediaDevices.enumerateDevices();
     if (query !== deviceQuery || inputMode !== "mic") return;
     const inputs = devices.filter(d => d.kind === "audioinput" && d.deviceId);
-    els.micDevice.replaceChildren(new Option("Predeterminado del sistema", ""));
+    els.micDevice.replaceChildren(new Option(msg("Predeterminado del sistema"), ""));
     for (const [index, device] of inputs.entries()) {
       if (device.deviceId === "default" || device.deviceId === "communications") continue;
-      els.micDevice.add(new Option(device.label || `Micrófono ${index + 1}`, device.deviceId));
+      els.micDevice.add(new Option(device.label || msg("Micrófono {0}", index + 1), device.deviceId));
     }
     const selected = micLost ?? mic.deviceId;
     if (Array.from(els.micDevice.options).some(option => option.value === selected)) els.micDevice.value = selected;
@@ -1074,7 +1195,7 @@ async function refreshMicDevices(): Promise<void> {
       switchMic(micLost);
     }
   } catch {
-    els.micDevice.replaceChildren(new Option("Predeterminado del sistema", ""));
+    els.micDevice.replaceChildren(new Option(msg("Predeterminado del sistema"), ""));
   }
 }
 
@@ -1085,8 +1206,10 @@ function switchMic(id: string): void {
   void mic.start(id);
 }
 
+let lastHeard: readonly number[] = [];
 function showHeardNotes(notes: readonly number[]): void {
-  const label = "Se oye: " + (notes.map(noteName).join(" ") || "—");
+  lastHeard = notes;
+  const label = msg("Se oye: ") + (notes.map(noteName).join(" ") || "—");
   if (els.micNote.textContent !== label) els.micNote.textContent = label;
 }
 
@@ -1097,12 +1220,12 @@ function micFeedback(message: string, uncertain = false): void {
 }
 
 const MIC_LABEL: Record<MicDisplayState, string> = {
-  off: "Apagado",
-  starting: "Conectando",
-  listening: "Escuchando",
-  calibrating: "Calibrando",
-  disconnected: "Sin conexión",
-  error: "Error",
+  get off() { return msg("Apagado"); },
+  get starting() { return msg("Conectando"); },
+  get listening() { return msg("Escuchando"); },
+  get calibrating() { return msg("Calibrando"); },
+  get disconnected() { return msg("Sin conexión"); },
+  get error() { return msg("Error"); },
 };
 
 function setMicStatus(state: MicDisplayState, message: string): void {
@@ -1120,7 +1243,7 @@ function setMicStatus(state: MicDisplayState, message: string): void {
   els.micReset.disabled = state !== "listening";
   els.micDevice.disabled = state === "starting" || state === "calibrating";
   els.micCalibrate.disabled = state !== "listening" && state !== "calibrating";
-  els.micCalibrate.textContent = state === "calibrating" ? "Cancelar calibración" : "Calibrar sensibilidad";
+  els.micCalibrate.textContent = state === "calibrating" ? msg("Cancelar calibración") : msg("Calibrar sensibilidad");
   micFeedback("");
 }
 
@@ -1133,6 +1256,7 @@ function playMicNotes(midis: readonly number[]): void {
     if (engine.acceptingGroup() !== group) break;
     pressed.add(midi);
     window.setTimeout(() => pressed.delete(midi), 250);
+    noteSource = els.micSequential.checked ? "micSequential" : "mic";
     engine.noteOn(midi, now);
   }
 }
@@ -1142,7 +1266,7 @@ const mic = new MicInput({
     if (inputMode !== "mic") return;
     engine?.pause();
     micLost = id;
-    setMicStatus("disconnected", "También puedes elegir otra entrada.");
+    setMicStatus("disconnected", msg("También puedes elegir otra entrada."));
     void refreshMicDevices();
   },
   onLevel: (level, noisy) => {
@@ -1160,9 +1284,9 @@ const mic = new MicInput({
       return;
     }
     showHeardNotes(heard);
-    if (extra !== null) micFeedback("Posible tecla extra · " + noteName(extra));
+    if (extra !== null) micFeedback(msg("Posible tecla extra · ") + noteName(extra));
     else if (!heard.length) micFeedback("", true);
-    else micFeedback((missing.length === 1 ? "Falta " : "Faltan ") + missing.map(noteName).join(" + "));
+    else micFeedback((missing.length === 1 ? msg("Falta ") : msg("Faltan ")) + missing.map(noteName).join(" + "));
   },
   expectedChord: () => {
     if (els.micSequential.checked || !(engine instanceof PracticeEngine)) return null;
@@ -1175,7 +1299,7 @@ const mic = new MicInput({
   },
   onNote: midi => {
     const group = engine instanceof PracticeEngine ? engine.acceptingGroup() : null;
-    if (group) micFeedback(group.midis.includes(midi) ? "" : `Tecla equivocada · ${noteName(midi)}`);
+    if (group) micFeedback(group.midis.includes(midi) ? "" : msg("Tecla equivocada · {0}", noteName(midi)));
     playMicNotes([midi]);
   },
   onChord: playMicNotes,
@@ -1198,20 +1322,26 @@ const mic = new MicInput({
       say(message, "error");
       const link = document.createElement("a");
       link.href = "#ayuda-microfono";
-      link.textContent = "Ayuda del micrófono";
+      link.textContent = msg("Ayuda del micrófono");
       els.message.append(" ", link);
     }
   },
 });
 
 function setInputMode(next: InputMode): void {
+  if (next === "mic" && inRhythm()) {
+    els.inputMode.value = inputMode;
+    say(msg("Desactiva Ritmo en Opciones para usar el micrófono."), "info");
+    return;
+  }
   if (next === "mic" && mode === "listen") {
     els.inputMode.value = inputMode;
-    say("El micrófono solo se usa en el modo Practicar.", "info");
+    say(msg("El micrófono solo se usa en el modo Practicar."), "info");
     return;
   }
   if (next === inputMode) return;
   inputMode = next;
+  updateModeControls();
   stopFreePiano();
   micLost = null;
   deviceQuery++;
@@ -1237,13 +1367,6 @@ function setInputMode(next: InputMode): void {
   }
 }
 
-if (!MicInput.supported()) {
-  const option = els.inputMode.querySelector<HTMLOptionElement>('option[value="mic"]');
-  if (option) {
-    option.disabled = true;
-    option.title = "Este navegador no permite usar el micrófono";
-  }
-}
 els.inputMode.addEventListener("change", () => {
   setInputMode(els.inputMode.value === "mic" ? "mic" : "midi");
   if (inputMode === "mic") {
@@ -1265,7 +1388,7 @@ els.micExercise.addEventListener("click", () => {
   openMicSettings(false);
   songRequest++;
   loadSong(microphoneExercise(), "mic-exercise-v1");
-  say("Pulsa Iniciar. En el último acorde mantén Do, Mi y Sol y añade La cuando llegue al teclado.", "info");
+  say(msg("Pulsa Iniciar. En el último acorde mantén Do, Mi y Sol y añade La cuando llegue al teclado."), "info");
 });
 els.micCalibrate.addEventListener("click", () => {
   if (mic.calibrating) {
@@ -1286,11 +1409,11 @@ function noteOff(midi: number): void {
 
 let lastSelectedDevice: string | null = null;
 const midiInput = new MidiInput({
-  onNoteOn: (midi) => noteOn(midi),
+  onNoteOn: (midi, _velocity, timestamp) => noteOn(midi, "midi", timestamp),
   onNoteOff: (midi) => noteOff(midi),
   onStatus: (text, kind) => {
     say(text, kind);
-    els.connect.textContent = kind === "ok" ? "Piano conectado" : "Conectar piano";
+    els.connect.textContent = kind === "ok" ? msg("Piano conectado") : msg("Conectar piano");
   },
   onDevices: (devices, selectedId) => {
     // Al cambiar o perder el piano no llegarán sus Note Off: se sueltan las teclas marcadas.
@@ -1300,14 +1423,14 @@ const midiInput = new MidiInput({
     }
     els.devices.replaceChildren();
     if (devices.length === 0) {
-      els.devices.append(new Option("Sin dispositivos", ""));
+      els.devices.append(new Option(msg("Sin dispositivos"), ""));
       els.devices.disabled = true;
-      els.connect.textContent = "Conectar piano";
+      els.connect.textContent = msg("Conectar piano");
       physicalConnected = false;
       updateAudioControls();
       return;
     }
-    if (selectedId === null) els.devices.append(new Option("Elige un dispositivo", "", true, true));
+    if (selectedId === null) els.devices.append(new Option(msg("Elige un dispositivo"), "", true, true));
     for (const d of devices) els.devices.append(new Option(d.name, d.id, false, d.id === selectedId));
     els.devices.disabled = false;
     physicalConnected = selectedId !== null;
@@ -1363,7 +1486,7 @@ els.canvas.addEventListener("pointerdown", (e) => {
   els.canvas.setPointerCapture(e.pointerId);
   activePointers.set(e.pointerId, midi);
   soundFreeKey(midi);
-  noteOn(midi);
+  noteOn(midi, "screen", e.timeStamp);
 });
 const releasePointer = (e: PointerEvent) => {
   const midi = activePointers.get(e.pointerId);
@@ -1376,16 +1499,24 @@ els.canvas.addEventListener("pointercancel", releasePointer);
 
 // ---------- Controles (RF-07) ----------
 
-els.play.addEventListener("click", () => {
-  audio.unlock();
-  togglePlay();
-});
+els.play.addEventListener("click", togglePlay);
 els.practiceSpeed.addEventListener("change", () => {
   practiceRate = Number(els.practiceSpeed.value);
-  if (engine instanceof PracticeEngine) engine.setRate(practiceRate);
+  if (engine instanceof PracticeEngine) {
+    engine.setRate(practiceRate);
+    syncAudio(engine.getSnapshot());
+    progress?.sync(engine.getSnapshot(), practiceRate);
+  }
   checkpoint?.();
 });
 els.practiceCountIn.addEventListener("change", rebuildEngine);
+els.rhythm.addEventListener("change", () => {
+  if (inputMode === "mic") els.rhythm.checked = false;
+  checkpoint?.();
+  wrongUntil.clear();
+  rebuildEngine();
+  updateAudioControls();
+});
 function restartSession(): void {
   if (mode === "practice") persistPoint(null);
   resumePrompt.hidden = true;
@@ -1399,17 +1530,19 @@ function restartSession(): void {
 
 els.restart.addEventListener("click", () => {
   restartSession();
-  say(mode === "listen" ? "Reproducción reiniciada desde el inicio." : "Práctica reiniciada desde la primera nota.", "info");
+  say(mode === "listen" ? msg("Reproducción reiniciada desde el inicio.") : msg("Práctica reiniciada desde la primera nota."), "info");
 });
 
 els.seek.addEventListener("input", () => {
   if (mode !== "listen" || !(engine instanceof ListenEngine)) return;
   engine.seek(Number(els.seek.value));
   audio.seek(engine.getSnapshot().time);
+  syncAudio(engine.getSnapshot());
 });
 
 function togglePlay(): void {
   if (!engine || editingNote || mic.calibrating || (inputMode === "mic" && !mic.active)) return;
+  audio.unlock();
   const state = engine.getSnapshot().state;
   if (state === "idle") {
     resumePrompt.hidden = true;
@@ -1417,6 +1550,7 @@ function togglePlay(): void {
   }
   else if (state === "running" || state === "waiting") engine.pause();
   else if (state === "paused") engine.resume();
+  syncAudio(engine.getSnapshot());
 }
 
 window.addEventListener("keydown", (e) => {
@@ -1469,7 +1603,7 @@ function syncView(): void {
     if (!mic.calibrating) openMicSettings(false);
     if (calibration) {
       endCalibration();
-      say("Calibración cancelada.", "info");
+      say(msg("Calibración cancelada."), "info");
     }
     if (engine) {
       const s = engine.getSnapshot().state;
@@ -1516,7 +1650,15 @@ document.addEventListener("visibilitychange", () => {
 
 // ---------- Progreso y errores (RF-08) ----------
 
+let visibleSummary: Session | null = null;
+let visibleTrends: ReturnType<typeof passageTrends> | null = null;
+let reviewBounds: { from: number; to: number } | null = null;
+
 function resetPracticeFeedback(): void {
+  visibleSummary = null;
+  visibleTrends = null;
+  reviewBounds = null;
+  timingUntil = 0;
   sessionId = "";
   practiceReport.reset();
   $("laps").textContent = "0";
@@ -1529,48 +1671,111 @@ function resetPracticeFeedback(): void {
 function passageTime(seconds: number): string {
   const ticks = Math.round(seconds * 100);
   const fraction = String(ticks % 100).padStart(2, "0").replace(/0+$/, "");
-  return formatDuration(Math.floor(ticks / 100)) + (fraction ? "," + fraction : "");
+  return formatDuration(Math.floor(ticks / 100)) + (fraction ? (locale() === "en-US" ? "." : ",") + fraction : "");
 }
 
 function passageLabel({ from, to }: { from: number; to: number }): string {
   return from === to ? passageTime(from) : `${passageTime(from)} – ${passageTime(to)}`;
 }
 
-function showPracticeReport(practice: PracticeEngine, scope: "song" | "section" | "repeat"): void {
+async function saveAndCompare(session: Session, practice: PracticeEngine) {
+  try {
+    await saveSession(session);
+  } catch {
+    say(msg("No se guardó el historial. Revisa el almacenamiento del navegador."), "info");
+    return;
+  }
+  const settings = session.progress;
+  if (!settings?.input || !settings.rate || !session.groupErrors || !practiceKey(session) || visibleSummary !== session) return;
+  let history: Session[];
+  try {
+    history = await transaction(["sessions"], "readonly", tx => tx.objectStore("sessions").getAll());
+  } catch {
+    say(msg("Se guardó la sesión, pero no se pudieron comparar los pasajes."), "info");
+    return;
+  }
+  if (visibleSummary !== session || engine !== practice || els.practiceReport.hidden) return;
+  visibleTrends = passageTrends(session, history, practice.groups);
+  renderTrends(practice, settings);
+}
+
+function renderTrends(practice: PracticeEngine, settings: Progress) {
+  if (!visibleTrends || !settings.input || !settings.rate) return;
+  const { suggestions, improvements } = visibleTrends;
+  const number = new Intl.NumberFormat(locale(), { maximumFractionDigits: 3 });
+  const focus = suggestions[0];
+  if (focus) {
+    const range = practiceReport.reviewRange(practice.groups, focus.time);
+    if (range) {
+      reviewBounds = range;
+      $("practiceReportPrompt").textContent = msg("Repaso sugerido · ") + passageLabel(range);
+      const change = focus.current === focus.before ? msg(" · Sin cambio por vuelta") :
+        focus.current > focus.before ? msg(" · Por vuelta subieron de {0} a {1}", number.format(focus.before), number.format(focus.current)) : "";
+      els.recurrence.textContent = msg("{0} en {1} · {2} sesiones comparables seguidas con {3} al {4} %{5}", errorLabels[focus.kind], passageTime(focus.time), focus.sessions, inputs[settings.input], settings.rate * 100, change);
+      els.recurrence.hidden = false;
+    }
+  }
+  const better = improvements[0];
+  if (better) {
+    els.improvement.textContent = msg("Mejoraste en {0} · {1} por vuelta de {2} a {3}", passageTime(better.time), errorLabels[better.kind], number.format(better.before), number.format(better.current));
+    els.improvement.hidden = false;
+  }
+}
+
+function showPracticeReport(practice: PracticeEngine, scope: "song" | "section" | "repeat", details?: Progress): void {
   const { laps, completed, wrong, timeouts } = practiceReport;
-  if (!completed && !wrong && !timeouts) return;
+  const timing = details?.rhythm;
+  if (!completed && !wrong && !timeouts && !timing?.missed) return;
+  visibleTrends = null;
+  els.recurrence.hidden = els.improvement.hidden = true;
   if (song) {
     sessionId ||= crypto.randomUUID?.() ?? Date.now() + "-" + Math.random();
-    void saveSession({
+    const groupErrors = practiceReport.groupErrors();
+    visibleSummary = {
       id: sessionId, songId: currentSongId, name: song.name, date: Date.now(),
       scope, completed, wrong, timeouts, laps,
-    }).catch(() => say("No se guardó el historial. Revisa el almacenamiento del navegador.", "info"));
+      ...(details && { progress: details }),
+      ...(groupErrors && details && { groupErrors }),
+    };
+    void saveAndCompare(visibleSummary, practice);
   }
+  renderReport(practice, scope, details);
+  if (scope !== "repeat") els.practiceReport.scrollIntoView({ block: "nearest" });
+}
+
+function renderReport(practice: PracticeEngine, scope: Session["scope"], details?: Progress) {
+  const { laps, completed, wrong, timeouts } = practiceReport;
+  const timing = details?.rhythm;
   const range = practiceReport.reviewRange(practice.groups);
-  const title = scope === "repeat" ? `${laps} ${laps === 1 ? "vuelta completa" : "vueltas completas"}`
-    : scope === "song" ? "Terminaste la canción" : "Terminaste el tramo";
-  $("practiceReportTitle").textContent = `${title} · ${completed} ${completed === 1 ? "nota completada" : "notas completadas"}`;
-  $("practiceReportPrompt").textContent = range ? `Tramo para repasar · ${passageLabel(range)}` : "Sin errores registrados";
+  reviewBounds = range;
+  const title = scope === "repeat" ? `${laps} ${laps === 1 ? msg("vuelta completa") : msg("vueltas completas")}`
+    : scope === "song" ? msg("Terminaste la canción") : msg("Terminaste el tramo");
+  $("practiceReportTitle").textContent = timing ? msg("Ritmo · {0}", title) :
+    `${title} · ${completed} ${completed === 1 ? msg("nota completada") : msg("notas completadas")}`;
+  els.rhythmTotals.hidden = !timing;
+  els.rhythmTotals.textContent = timing ? rhythmSummary(timing) : "";
+  $("practiceReportPrompt").textContent = range ? msg("Fallos de esta sesión · {0}", passageLabel(range)) : msg("Sin errores registrados");
   els.reviewPassage.hidden = !range;
   els.playAgain.hidden = scope === "repeat";
   els.playAgain.classList.toggle("primary", !range);
   els.playAgain.classList.toggle("ghost", Boolean(range));
-  els.reportDetails.hidden = !wrong && !timeouts;
-  els.practiceReportTotals.textContent = `Teclas equivocadas: ${wrong} · Acordes fuera de tiempo: ${timeouts}`;
+  els.reportDetails.hidden = !wrong && !timeouts && !rhythmErrors(timing);
+  els.practiceReportTotals.textContent = timing ? msg("Notas tocadas: {0} · Teclas equivocadas: {1}", completed, wrong) :
+    msg("Teclas equivocadas: {0} · Acordes fuera de tiempo: {1}", wrong, timeouts);
   const passages = practiceReport.hardestPassages().map(passage => {
     const item = document.createElement("li");
-    const failures = passage.wrong + passage.timeouts;
-    item.textContent = `${passageLabel(passage)} · ${failures} ${failures === 1 ? "fallo" : "fallos"}`;
+    const failures = passageErrors(passage);
+    item.textContent = `${passageLabel(passage)} · ${failures} ${failures === 1 ? msg("fallo") : msg("fallos")}`;
     return item;
   });
   els.practiceReportPassages.replaceChildren(...passages);
   els.practiceReport.hidden = false;
-  if (scope !== "repeat") els.practiceReport.scrollIntoView({ block: "nearest" });
+  if (details) renderTrends(practice, details);
 }
 
 els.reviewPassage.addEventListener("click", () => {
   if (!(engine instanceof PracticeEngine)) return;
-  const range = practiceReport.reviewRange(engine.groups);
+  const range = reviewBounds;
   if (!range) return;
   fullscreen.leave();
   practiceSection.prepareRepeat(engine.groups, range);
@@ -1583,7 +1788,6 @@ els.reviewPassage.addEventListener("click", () => {
 });
 
 els.playAgain.addEventListener("click", () => {
-  audio.unlock();
   restartSession();
   togglePlay();
   updatePanel(engine?.getSnapshot() ?? null);
@@ -1597,6 +1801,7 @@ function updateCountIn(snap: EngineSnapshot | null): void {
   lastCountInBeat = beat;
   if (beat === 0) return;
   els.countInDisplay.textContent = String(beat);
+  if (els.metronome.checked) return;
   audio.playUser({ midi: 37, time: snap?.time ?? 0, duration: 0.07, velocity: beat === 4 ? 0.65 : 0.4, program: 0, percussion: true });
 }
 
@@ -1611,7 +1816,9 @@ function setText(el: HTMLElement, key: keyof typeof last, value: string): void {
 function updatePanel(snap: EngineSnapshot | null): void {
   const state = snap?.state ?? "idle";
   const counting = state === "running" && Boolean(snap?.countInBeats);
-  setText(els.state, "state", counting ? "Cuenta de entrada" : STATE_LABEL[state]);
+  const feedback = state === "running" && inRhythm() && performance.now() < timingUntil;
+  const status = counting ? msg("Cuenta de entrada") : feedback ? timingLabels[lastTiming] : STATE_LABEL[state];
+  setText(els.state, "state", inRhythm() ? msg("Ritmo · ") + status : status);
   setText(els.done, "done", snap ? `${snap.completedNotes} / ${snap.totalNotes}` : "0 / 0");
   setText(els.errors, "errors", String(snap?.errors ?? 0));
   els.errors.classList.toggle("has-errors", (snap?.errors ?? 0) > 0);
@@ -1620,7 +1827,7 @@ function updatePanel(snap: EngineSnapshot | null): void {
   if (pct !== last.pct) {
     last.pct = pct;
     els.bar.style.width = `${pct}%`;
-    els.pct.textContent = `${pct} %`;
+    els.pct.textContent = msg("{0} %", pct);
     els.progress.setAttribute("aria-valuenow", String(pct));
   }
 
@@ -1638,13 +1845,13 @@ function updatePanel(snap: EngineSnapshot | null): void {
     const duration = formatDuration(song?.durationSec ?? 0);
     const display = `${state === "finished" ? duration : elapsed} / ${duration}`;
     if (display !== last.listenTime) {
-      els.seek.setAttribute("aria-valuetext", display.replace(" / ", " de "));
+      els.seek.setAttribute("aria-valuetext", display.replace(" / ", msg(" de ")));
       setText(els.listenTime, "listenTime", display);
     }
   }
 
   const playLabel =
-    state === "idle" ? "Iniciar" : state === "paused" ? "Reanudar" : state === "finished" ? "Terminó" : "Pausar";
+    state === "idle" ? msg("Iniciar") : state === "paused" ? msg("Reanudar") : state === "finished" ? msg("Terminó") : msg("Pausar");
   if (playLabel !== last.play) {
     const playing = state === "running" || state === "waiting";
     fullscreen.setPlaying(playing);
@@ -1672,15 +1879,84 @@ renderKeysSelect();
 updateModeControls();
 updateAudioControls();
 
+function refreshEditor(current: ParsedSong) {
+  const note = els.fingeringNote.value;
+  const track = els.fingeringTrack.value;
+  const start = els.fingeringStart.value;
+  const end = els.fingeringEnd.value;
+  const pattern = els.patternEnd.value;
+  const preview = !els.repetitionPreview.hidden;
+  renderEditorOptions(current);
+  els.fingeringNote.value = note;
+  els.fingeringTrack.value = track;
+  els.editFingering.textContent = msg("Cerrar editor");
+  fingeringMessage(translatedNotice(els.fingeringStatus.textContent ?? ""));
+  if (els.fingeringFragment.checked) {
+    updateFingeringBounds();
+    els.fingeringStart.value = start;
+    els.fingeringEnd.value = end;
+    updatePatternBounds();
+    els.patternEnd.value = pattern;
+    if (preview) renderRepetitions();
+  }
+}
+
+// Cambiar el idioma solo actualiza la vista. No reconstruye la sesión ni vuelve a guardarla.
+language.addEventListener("change", () => {
+  const saved = setLanguage(language.value === "en" ? "en" : "es", true);
+  renderPage();
+  renderKeysSelect();
+  renderSongInfo();
+  renderTracks();
+  updateModeControls();
+  updateAudioControls();
+  $("volumeValue").textContent = msg("{0} %", els.volume.value);
+  $("metronomeValue").textContent = msg("{0} %", els.metronomeVolume.value);
+  els.calibrate.textContent = calibration ? msg("Cancelar calibración") : msg("Calibrar");
+  els.connect.textContent = physicalConnected ? msg("Piano conectado") : msg("Conectar piano");
+  const empty = els.devices.querySelector('option[value=""]');
+  if (empty) empty.textContent = els.devices.disabled ? msg("Sin dispositivos") : msg("Elige un dispositivo");
+  if (lastKey !== null) els.lastKey.textContent = msg("Tecla: {0} ({1})", noteName(lastKey), lastKey);
+  if (currentAdaptation) showAdaptation(currentAdaptation);
+  if (!resumePrompt.hidden) offerResume();
+  practiceSection.refreshLabels();
+  if (editingNote && song) refreshEditor(song);
+  if (inputMode === "mic") {
+    els.micState.textContent = MIC_LABEL[micInfo.state];
+    els.micStatus.textContent = translatedNotice(els.micStatus.textContent ?? "");
+    els.micCalibrate.textContent = mic.calibrating ? msg("Cancelar calibración") : msg("Calibrar sensibilidad");
+    showHeardNotes(lastHeard);
+    micFeedback("");
+    void refreshMicDevices();
+  }
+  if (visibleSummary && !els.practiceReport.hidden && engine instanceof PracticeEngine) {
+    renderReport(engine, visibleSummary.scope, visibleSummary.progress);
+  }
+  last.pct = -1;
+  last.listenTime = "";
+  updatePanel(engine?.getSnapshot() ?? null);
+  if (!els.message.hidden) {
+    const notice = translatedNotice(els.message.textContent ?? "");
+    if (notice) els.message.textContent = notice;
+    else els.message.hidden = true;
+  }
+  if (calibration?.step === "high") {
+    say(msg("Tecla grave: {0}. Ahora pulsa la tecla MÁS AGUDA (la de más a la derecha).", noteName(calibration.low)));
+  }
+  if (!saved) say(msg("El idioma se aplicará solo durante esta sesión."));
+});
+
 // ---------- Bucle de dibujo ----------
+
+function syncAudio(snap: EngineSnapshot): void {
+  const ceiling = mode === "practice" && !inRhythm() ? snap.currentGroup?.time ?? null : null;
+  audio.tick(snap.state, snap.time, ceiling, mode === "practice" ? practiceRate : 1, Boolean(snap.countInBeats));
+}
 
 function frame(now: number): void {
   engine?.update();
   const snap = engine?.getSnapshot() ?? null;
-  if (snap) {
-    const ceiling = mode === "practice" ? snap.currentGroup?.time ?? null : null;
-    audio.tick(snap.countInBeats ? "idle" : snap.state, snap.time, ceiling, mode === "practice" ? practiceRate : 1);
-  }
+  if (snap) syncAudio(snap);
   updateCountIn(snap);
   for (const [midi, until] of wrongUntil) if (until <= now) wrongUntil.delete(midi);
   const visibleFingerings = mode === "practice" && (editingNote || els.showFingering.checked) ? fingerings : null;
@@ -1692,7 +1968,7 @@ requestAnimationFrame(frame);
 
 if (!MidiInput.supported()) {
   say(
-    "Este navegador no admite Web MIDI; podrás usar el teclado en pantalla. Para un piano real usa Chrome o Edge.",
+    msg("Este navegador no admite Web MIDI; podrás usar el teclado en pantalla. Para un piano real usa Chrome o Edge."),
     "info",
   );
 }
@@ -1720,7 +1996,7 @@ installApp.addEventListener("click", async () => {
   try {
     await prompt?.prompt();
   } catch {
-    say("Puedes instalar MIDICoach desde el menú del navegador.", "info");
+    say(msg("Puedes instalar MIDICoach desde el menú del navegador."), "info");
   }
 });
 window.addEventListener("appinstalled", () => {
@@ -1733,8 +2009,8 @@ if (import.meta.env.PROD) {
     void registerServiceWorker({
       swUrl: `${import.meta.env.BASE_URL}sw.js`,
       onOfflineReady: () =>
-        say("MIDICoach ya puede abrirse sin conexión. El sonido de piano solo estará disponible si ya lo cargaste.", "ok"),
-      onUpdateReady: () => say("Hay una versión nueva de MIDICoach. Se usará al recargar la página.", "info"),
+        say(msg("MIDICoach ya puede abrirse sin conexión. El sonido de piano solo estará disponible si ya lo cargaste."), "ok"),
+      onUpdateReady: () => say(msg("Hay una versión nueva de MIDICoach. Se usará al recargar la página."), "info"),
     });
   });
 }

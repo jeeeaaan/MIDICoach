@@ -1,3 +1,4 @@
+import { secondsFormat } from "./i18n";
 import { groupNotes } from "./motor/chords";
 import type { NoteEvent, NoteGroup } from "./motor/types";
 import { noteName } from "./noteNames";
@@ -90,6 +91,10 @@ export class PracticeSection {
     };
   }
 
+  refreshLabels(): void {
+    if (this.groups.length) this.updateBounds(this.groups, { from: Number(this.start.value), to: Number(this.end.value) });
+  }
+
   private updateBounds(groups: readonly NoteGroup[], saved?: { from: number; to: number }): void {
     const from = saved?.from ?? (this.customBounds ? Number(this.start.value) : -Infinity);
     const to = saved?.to ?? (this.customBounds ? Number(this.end.value) : Infinity);
@@ -97,8 +102,9 @@ export class PracticeSection {
     const last = groups.findLastIndex((group) => group.time <= to);
     const startOptions = document.createDocumentFragment();
     const endOptions = document.createDocumentFragment();
+    const format = secondsFormat(2);
     for (const group of groups) {
-      const seconds = group.time.toFixed(2);
+      const seconds = format.format(group.time);
       const label = `${group.index + 1}. ${seconds} s · ${group.midis.map(noteName).join(" + ")}`;
       startOptions.append(new Option(label, String(group.time)));
       endOptions.append(new Option(label, String(group.time)));

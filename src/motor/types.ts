@@ -29,11 +29,13 @@ export interface NoteGroup {
 }
 
 export type EngineState = "idle" | "running" | "waiting" | "paused" | "finished";
+export type Timing = "onTime" | "early" | "late" | "missed";
+export type RhythmTotals = Record<Timing, number>;
 
 export type EngineEvent =
   | { type: "stateChange"; state: EngineState; previous: EngineState }
   | { type: "waiting"; group: NoteGroup }
-  | { type: "groupCompleted"; group: NoteGroup }
+  | { type: "groupCompleted"; group: NoteGroup; timing?: Timing; played?: number }
   /** Una tecla del grupo actual se acertó (aún pueden faltar otras del acorde). */
   | { type: "noteMatched"; midi: number; group: NoteGroup }
   | { type: "wrongNote"; midi: number; group: NoteGroup }
@@ -62,6 +64,8 @@ export interface EngineSnapshot {
 }
 
 export interface EngineOptions {
+  /** Avanzar y evaluar por pulso sin detenerse ante cada grupo. */
+  rhythm?: boolean;
   /** Tolerancia para agrupar notas del archivo en un mismo acorde (ms). Por defecto 30. */
   groupToleranceMs?: number;
   /** Ventana para pulsar todas las teclas de un acorde, desde la primera acertada (ms). Por defecto 150. */

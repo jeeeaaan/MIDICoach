@@ -1,6 +1,8 @@
+import { msg } from "./i18n";
 import * as toneMidi from "@tonejs/midi";
 import type { Midi as MidiType } from "@tonejs/midi";
 import type { NoteEvent } from "./motor";
+import { BeatMap } from "./motor/beatMap";
 
 // @tonejs/midi es CommonJS: según el entorno (Vite o Node ESM) `Midi` llega como
 // export nombrado o dentro de `default`.
@@ -14,6 +16,7 @@ export interface ParsedTrack {
   /** Índice de la pista en el archivo original. */
   index: number;
   name: string;
+  unnamed?: boolean;
   instrument: string;
   /** Programa General MIDI (0–127) para elegir el timbre al reproducir. */
   program: number;
@@ -26,6 +29,7 @@ export interface ParsedSong {
   name: string;
   durationSec: number;
   bpm: number | null;
+  beats: BeatMap;
   totalNotes: number;
   /** Pistas melódicas con notas: las que se pueden practicar. */
   tracks: ParsedTrack[];
@@ -47,10 +51,16 @@ export function parseMidi(data: ArrayBuffer | Uint8Array, fileName = ""): Parsed
     midi = new Midi(data);
   } catch {
     throw new MidiParseError(
-      "No se pudo leer el archivo: no parece un MIDI válido o está dañado.",
+      msg("No se pudo leer el archivo: no parece un MIDI válido o está dañado."),
     );
   }
 
+  const { header } = midi;
+  // Tone calcula el tiempo del primer cambio con su propio tempo. Antes rige el valor MIDI por defecto.
+  if (header.tempos[0]?.ticks > 0) {
+    header.tempos.unshift({ ticks: 0, bpm: 120 });
+    header.update();
+  }
   const tracks: ParsedTrack[] = [];
   const percussion: ParsedTrack[] = [];
   midi.tracks.forEach((t, index) => {
@@ -59,6 +69,7 @@ export function parseMidi(data: ArrayBuffer | Uint8Array, fileName = ""): Parsed
     const parsed: ParsedTrack = {
       index,
       name: t.name.trim() || `Pista ${index + 1}`,
+      ...(!t.name.trim() && { unnamed: true }),
       instrument: t.instrument.name,
       program: t.instrument.number,
       percussion: isDrums,
@@ -75,7 +86,7 @@ export function parseMidi(data: ArrayBuffer | Uint8Array, fileName = ""): Parsed
   });
 
   if (tracks.length === 0) {
-    throw new MidiParseError("El archivo no contiene notas de piano o melodía para practicar.");
+    throw new MidiParseError(msg("El archivo no contiene notas de piano o melodía para practicar."));
   }
 
   const bpm = midi.header.tempos[0]?.bpm;
@@ -83,6 +94,7 @@ export function parseMidi(data: ArrayBuffer | Uint8Array, fileName = ""): Parsed
     name: midi.header.name.trim() || fileName.replace(/\.midi?$/i, "") || "Canción",
     durationSec: midi.duration,
     bpm: bpm ? Math.round(bpm) : null,
+    beats: new BeatMap(header.ppq, header.tempos, header.timeSignatures),
     totalNotes: tracks.reduce((sum, t) => sum + t.noteCount, 0),
     tracks,
     percussion,

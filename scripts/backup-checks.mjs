@@ -52,6 +52,13 @@ export async function backupChecks() {
     check(copy.songs.length === 1 && copy.points.some(p => p.id === demo) &&
       JSON.parse(copy.fingers[0].value).manual["0:0"].finger === 5, "El respaldo incluye MIDI, continuación y digitación antigua");
     const song = copy.songs[0];
+    const savedProgress = copy.points.find(p => p.id === demo).value.progress;
+    check(savedProgress.elapsedMs > 0 && savedProgress.range.lo === 36 && !copy.sessions.length,
+      "El punto conserva el tiempo de práctica y Escuchar no crea sesiones");
+    for (const item of copy.points) {
+      delete item.value.progress;
+      delete item.value.report.groupErrors;
+    }
     copy.sessions.push({ id: "test-1", songId: song.id, name: "local", scope: "song", date: 10,
       completed: 1, wrong: 0, timeouts: 0, laps: 1 });
     await remove(demo);
@@ -91,6 +98,29 @@ export async function backupChecks() {
     click("applyBackup");
     await until(() => status().includes("Respaldo combinado"));
     check((await read()).sessions[0].wrong === 2, "Reemplazar solo cambia el resumen en conflicto");
+    click("historyBtn");
+    await until(() => !el("historyPanel").hidden);
+    check(el("libraryList").textContent.includes("condiciones de práctica desconocidos") &&
+      el("historySummary").textContent.includes("Tiempo efectivo desconocido"),
+      "Los resúmenes antiguos conservan sus totales sin inventar tiempo ni condiciones");
+    el("historyDays").value = "7";
+    el("historyDays").dispatchEvent(new Event("change"));
+    check(!el("libraryList").children.length && el("historySummary").textContent.includes("Sin sesiones"),
+      "El periodo excluye las sesiones anteriores sin conexión");
+    click("dataBtn");
+    await until(() => !el("dataPanel").hidden);
+    copy.sessions.push({ ...copy.sessions[0], id: "test-2", date: Date.now(), wrong: 1,
+      progress: { ...savedProgress, input: "screen", elapsedMs: 12500, lapErrors: 1 },
+      groupErrors: { complete: [{ time: 0, wrong: 1, timeouts: 0, rhythm: 0 }], partial: [] } });
+    await choose(copy);
+    click("applyBackup");
+    await until(() => status().includes("Respaldo combinado"));
+    const upgraded = await read();
+    check(upgraded.sessions.length === 2 && !upgraded.sessions[0].progress &&
+      upgraded.sessions[1].progress.elapsedMs === 12500 && upgraded.sessions[1].progress.input === "screen",
+      "Se combinan respaldos antiguos y nuevos sin perder métricas");
+    check(upgraded.sessions[1].groupErrors.complete[0].wrong === 1 && !upgraded.sessions[0].groupErrors,
+      "El respaldo conserva los fallos por pasaje y distingue los registros antiguos sin detalle");
     await remove(song.id);
     const remaining = await read();
     check(!remaining.sessions.length && !remaining.songs.length && remaining.points.length &&

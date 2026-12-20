@@ -4,6 +4,8 @@
 
 MIDICoach es una aplicación gratuita para practicar piano con archivos MIDI. Las notas bajan hacia el teclado y la canción espera a que toques la nota o el acorde correcto.
 
+La aplicación se abre en español. En **Ajustes → Idioma** puedes elegir **English** sin interrumpir la práctica. La elección se guarda en este navegador y funciona sin conexión. Las notas pasan de Do, Re, Mi a C, D, E. Los nombres de archivos y pistas se conservan.
+
 ## Empieza a tocar
 
 1. Abre MIDICoach y elige **Probar una canción** o **Abrir mi MIDI** para cargar un archivo `.mid` o `.midi`.
@@ -19,7 +21,42 @@ MIDICoach es una aplicación gratuita para practicar piano con archivos MIDI. La
 - Elige un teclado de 25, 37, 49, 61, 76 u 88 teclas o calibra tu propio rango.
 - Asigna dedos a las notas o genera sugerencias de digitación. Tus cambios se guardan por canción en el navegador.
 - Usa la pantalla completa para concentrarte en las notas. Toca la zona de notas para recuperar los controles.
-- Al terminar, pulsa **Practicar este tramo** para repetir el pasaje con más fallos. Puedes ajustar los límites antes de empezar. En repetición, pausa para ver el resumen acumulado.
+- Al terminar, pulsa **Practicar este tramo** para preparar un repaso. Puedes ajustar los límites y la velocidad antes de empezar. En repetición, pausa para ver el resumen acumulado.
+
+## Practicar con ritmo
+
+En **Opciones → Ritmo**, activa **Practicar con ritmo** y pulsa **Iniciar**. Las notas avanzan aunque dejes pasar alguna. Puedes tocar con MIDI o con el teclado en pantalla. Desactiva Ritmo para volver a esperar cada nota o acorde. Cambiar esta opción reinicia el intento.
+
+| Resultado | Momento de la pulsación |
+| --- | --- |
+| A tiempo | Hasta 80 ms antes o después del pulso |
+| Anticipación | Más de 80 ms y hasta 200 ms antes |
+| Retraso | Más de 80 ms y hasta 200 ms después |
+| Omisión | Falta alguna tecla al cerrar la ventana de 200 ms |
+
+Cada acorde cuenta una vez. Si está completo, se evalúa la tecla más alejada del pulso. Las teclas equivocadas se registran aparte. Las notas que no caben en el rango del teclado quedan fuera de la evaluación. El micrófono sigue disponible en la práctica habitual mientras se comprueba su latencia.
+
+## Metrónomo
+
+Activa **Ajustes → Sonido → Metrónomo** y ajusta su volumen. Está apagado al abrir la aplicación. Funciona en **Practicar**, **Ritmo** y **Escuchar**, incluso sin piano conectado y con el audio de la canción apagado. Si utilizas el micrófono, usa audífonos para evitar que capte el clic.
+
+El primer pulso de cada compás suena más agudo. El metrónomo sigue el tempo, el compás y la velocidad de reproducción. Se silencia en pausa y mientras la canción espera una nota. En un tramo A–B, los cuatro pulsos de entrada usan el tempo y el compás vigentes en A.
+
+## Progreso por canción
+
+En **Biblioteca → Historial**, elige una canción y un periodo para ver las sesiones y el tiempo efectivo. La espera para tocar una nota o acorde cuenta como práctica. Las pausas, la cuenta de entrada y **Escuchar** quedan fuera.
+
+Cada intento se compara con el anterior del periodo que coincida en canción, tramo, tipo de práctica, pistas, velocidad, rango, cuenta de entrada y forma de tocar. A las teclas equivocadas se suman los acordes fuera de tiempo en la práctica habitual o las anticipaciones, retrasos y omisiones en Ritmo. El promedio solo incluye vueltas completas. Los totales también incluyen la vuelta en curso.
+
+Si cambias de velocidad, entrada o rango durante una práctica, verás el resumen sin comparación. Los resúmenes y puntos de continuación antiguos se conservan con los datos que registraron.
+
+## Repaso entre sesiones
+
+Cuando el mismo tipo de fallo aparece en la misma nota o acorde en dos sesiones comparables consecutivas, el resumen propone un **Repaso sugerido**. Verás el momento, el motivo y el número de sesiones. Si solo hay un intento, puedes repasar los fallos de esa sesión manualmente.
+
+**Practicar este tramo** prepara una repetición A–B con una nota o acorde de contexto a cada lado, si caben. Ajusta los límites o la velocidad y pulsa **Iniciar**. Completa al menos una vuelta y pausa para ver si bajaron los fallos por vuelta en el punto difícil. Puedes acortar el tramo conservando ese punto. Para comparar, mantén las mismas pistas, velocidad, modo, rango, cuenta de entrada y forma de tocar.
+
+En **Biblioteca → Historial → Fallos por pasaje** puedes distinguir teclas equivocadas, acordes fuera de tiempo y errores de ritmo. Las vueltas parciales se muestran por separado. Los resúmenes antiguos sin este detalle se conservan y quedan fuera de las comparaciones por pasaje.
 
 ## Respaldo de tus prácticas
 
@@ -56,8 +93,11 @@ Abre la dirección que aparece en la terminal.
 | `npm run preview` | Sirve la versión compilada en local. |
 | `npm run verify:practice` | Compila y prueba la práctica con entradas simuladas. |
 | `npm run verify:pwa` | Verifica la instalación, la caché y el uso sin conexión después de compilar. |
+| `npm run verify:upgrade` | Compila, ejecuta las pruebas de PWA y comprueba la actualización desde el segundo roadmap y la restauración de ambas generaciones de respaldos. |
 
 Las verificaciones en navegador requieren Node.js 22 o posterior y Edge o Chrome.
+
+Para probar la actualización también necesitas Git, `tar` y el commit `2dbd312` en el historial local. La prueba usa un perfil temporal del navegador y genera sus propios MIDI y respaldos. Consulta las comprobaciones pendientes con dispositivos físicos en el [tercer roadmap](ROADMAP-3.md).
 
 ## Créditos
 

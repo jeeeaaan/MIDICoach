@@ -48,12 +48,10 @@ let server = null;
 let browser = null;
 const profile = mkdtempSync(join(tmpdir(), "mipiano-pwa-"));
 
-try {
-  server = await preview({ root: ROOT, configFile: false, preview: { host: "127.0.0.1", port: 0, open: false } });
-  const ORIGIN = `http://127.0.0.1:${server.httpServer.address().port}`;
-  await waitFor(() => fetch(ORIGIN + "/").then((r) => r.ok), "servidor de vista previa");
-
-  browser = spawn(browserPath, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--disable-gpu", "about:blank"], { stdio: "ignore", windowsHide: true });
+async function runChecks() {
+  browser = spawn(browserPath, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
+    "--no-first-run", "--disable-gpu", "--in-process-gpu", "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding", "about:blank"], { stdio: "ignore", windowsHide: true });
   const CDP_PORT = await waitFor(() => parseInt(readFileSync(join(profile, "DevToolsActivePort"), "utf8"), 10), "puerto del navegador");
   await waitFor(() => fetch(`http://127.0.0.1:${CDP_PORT}/json/version`).then((r) => r.ok), "navegador");
   const target = await waitFor(async () => (await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json()).find((t) => t.type === "page"), "pesta\u00f1a");
@@ -63,8 +61,10 @@ try {
   let id = 0;
   const pending = new Map();
   const events = [];
+  const exceptions = [];
   ws.onmessage = (m) => {
     const msg = JSON.parse(m.data);
+    if (msg.method === "Runtime.exceptionThrown") exceptions.push(msg.params.exceptionDetails.exception?.description);
     if (msg.id && pending.has(msg.id)) {
       const { res, rej } = pending.get(msg.id);
       pending.delete(msg.id);
@@ -79,12 +79,27 @@ try {
   };
   const navigate = async (url) => {
     events.length = 0;
+    await send("Page.bringToFront");
     await send("Page.navigate", { url });
     await waitFor(() => events.some((e) => e.method === "Page.loadEventFired"), "carga de " + url);
   };
   await send("Page.enable");
   await send("Runtime.enable");
   await send("Log.enable");
+  // Edge puede ocultar la pestaña de prueba al abrir otra en segundo plano.
+  // La aplicación pausa el reloj al perder visibilidad y necesita cuadros para dibujar.
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+
+  if (process.argv.includes("--upgrade")) {
+    const { verifyUpgrade } = await import("./upgrade-checks.mjs");
+    await verifyUpgrade({ root: ROOT, send, evaluate, navigate, waitFor, check });
+    check("Sin excepciones de JavaScript al actualizar y restaurar", !exceptions.length, exceptions.join(" | "));
+    ws.close();
+    return;
+  }
+  server = await preview({ root: ROOT, configFile: false, preview: { host: "127.0.0.1", port: 0, open: false } });
+  const ORIGIN = `http://127.0.0.1:${server.httpServer.address().port}`;
+  await waitFor(() => fetch(ORIGIN + "/").then((r) => r.ok), "servidor de vista previa");
 
   // ---- 1. Primera visita con conexi\u00f3n ----
   await navigate(ORIGIN + "/");
@@ -212,6 +227,142 @@ try {
   const backups = await evaluate(`(${backupChecks})()`);
   for (const result of backups) check("Sin conexión: " + result, true);
 
+  // El servidor sigue apagado. Guardar una omisión y completar el tramo después de recargar.
+  await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 680, deviceScaleFactor: 1, mobile: true });
+  check("Sin conexión: el metrónomo está apagado por defecto", await evaluate(
+    "!document.getElementById('metronome').checked && document.getElementById('metronomeVolume').disabled"));
+  await send("Runtime.evaluate", { userGesture: true, expression: `(() => {
+    const el = id => document.getElementById(id);
+    const start = OscillatorNode.prototype.start;
+    window.clickFrequencies = [];
+    OscillatorNode.prototype.start = function (...args) {
+      window.clickFrequencies.push(this.frequency.value);
+      return start.apply(this, args);
+    };
+    el("settingsBtn").click();
+    el("metronome").click();
+    el("metronomeVolume").value = "35";
+    el("metronomeVolume").dispatchEvent(new Event("input"));
+  })()` });
+  check("Sin conexión: volumen propio del metrónomo con el piano apagado a 320 px", await evaluate(`(() => {
+    const el = id => document.getElementById(id);
+    return el("metronome").checked && !el("metronomeVolume").disabled && el("metronomeValue").textContent === "35 %" &&
+      !el("audio").checked && el("volume").value === "70" && el("settings").scrollWidth <= el("settings").clientWidth;
+  })()`));
+  await evaluate("document.getElementById('closeSettings').click()");
+  await evaluate(`(() => {
+    const el = id => document.getElementById(id);
+    el("demo").click();
+    el("startFresh").click();
+    el("practiceOptionsTitle").click();
+    el("sectionChoice").click();
+    el("practiceScope").value = "section";
+    el("practiceScope").dispatchEvent(new Event("change"));
+    el("practiceEnd").selectedIndex = 1;
+    el("practiceEnd").dispatchEvent(new Event("change"));
+    el("rhythmChoice").click();
+    el("practiceRhythm").click();
+  })()`);
+  check("Sin conexión: Ritmo cabe a 320 px", await evaluate(`!document.getElementById("rhythmPanel").hidden &&
+    document.getElementById("practiceOptions").scrollWidth <= document.getElementById("practiceOptions").clientWidth`));
+  await evaluate("document.getElementById('practiceOptionsTitle').click(); document.getElementById('play').click()");
+  await waitFor(() => evaluate("document.getElementById('errors').textContent === '1'"), "primera omisión");
+  await evaluate("document.getElementById('play').click()");
+  check("Sin conexión: el primer pulso de la demo emite un único acento de Web Audio", await evaluate(
+    "window.clickFrequencies.filter(hz => hz === 1600).length === 1 && !document.getElementById('audio').checked"));
+  const priorErrors = events.filter(e => e.method === "Runtime.exceptionThrown" || e.method === "Log.entryAdded");
+  await navigate(ORIGIN + "/");
+  events.push(...priorErrors);
+  await evaluate("document.getElementById('demo').click(); document.getElementById('continuePractice').click()");
+  await waitFor(() => evaluate("document.getElementById('playLabel').textContent === 'Reanudar'"), "continuar en Ritmo");
+  check("Sin conexión: continúa en Ritmo con la primera omisión", await evaluate(
+    "document.getElementById('practiceRhythm').checked && document.getElementById('errors').textContent === '1'"));
+  await evaluate("document.getElementById('play').click()");
+  await waitFor(() => evaluate("!document.getElementById('practiceReport').hidden"), "terminar en Ritmo");
+  check("Sin conexión: el resumen cuenta dos omisiones sin duplicar la primera", await evaluate(
+    "document.getElementById('rhythmTotals').textContent.includes('Omisiones 2')"));
+  await evaluate("document.getElementById('libraryBtn').click(); document.getElementById('historyBtn').click()");
+  await waitFor(() => evaluate("!document.getElementById('historyPanel').hidden"), "historial de Ritmo");
+  check("Sin conexión: el historial conserva el intento sin pulsaciones", await evaluate(
+    "document.getElementById('libraryList').textContent.includes('Sin pulsaciones') && document.getElementById('libraryList').textContent.includes('Omisiones 2')"));
+
+  // Un nombre que coincide con el catálogo sigue siendo texto del usuario.
+  const ui = expression => evaluate(`(el => { ${expression} })(id => document.getElementById(id))`);
+  const changeLanguage = value => ui(`
+    el("settingsBtn").click();
+    el("language").value = "${value}";
+    el("language").dispatchEvent(new Event("change", { bubbles: true }));
+  `);
+  await ui(`return new Promise(resolve => {
+    el("library").addEventListener("close", () => resolve(true), { once: true });
+    el("closeLibrary").click();
+  })`);
+  midi.tracks[0].name = "Ajustes";
+  await openOriginal("Canción.mid");
+  await waitFor(() => ui('return el("songInfo").textContent.includes("Canción")'), "MIDI de una nota");
+  await ui('el("libraryBtn").click()');
+  await waitFor(() => ui('return !el("saveSong").hidden'), "guardar MIDI para cambiar de idioma");
+  await ui('el("saveSong").click()');
+  await waitFor(() => ui('return el("libraryList").textContent.includes("Canción.mid")'), "copia guardada");
+  await ui('el("closeLibrary").click(); el("play").click()');
+  await waitFor(() => ui('return !el("practiceReport").hidden'), "terminar el MIDI en Ritmo");
+  const volume = await ui('return el("metronomeVolume").value');
+  await changeLanguage("en");
+  check("Inglés a 320 px sin conexión, con resumen y controles accesibles", await ui(`
+    return document.documentElement.lang === "en" && el("settings").ariaLabel === "Settings" &&
+      el("rhythmTotals").textContent.includes("Missed 1") && el("metronomeValue").textContent === "${volume}%" &&
+      el("stage").ariaLabel === "Song notes and piano keyboard";
+  `));
+  check("Ajustes y resumen en inglés caben a 320 px", await ui(`
+    return ["settings", "practiceReport"].every(id => el(id).scrollWidth <= el(id).clientWidth) &&
+      document.body.scrollWidth <= innerWidth;
+  `));
+  check("Se traduce el singular y se respetan los nombres del MIDI y su pista", await ui(`
+    return el("songInfo").textContent.includes("Canción") && el("songInfo").textContent.includes("1 note · 1 track") &&
+      el("tracks").textContent.includes("Ajustes");
+  `));
+  await ui('el("closeSettings").click(); el("practiceRhythm").click(); el("play").click()');
+  await waitFor(() => ui('return el("expected").textContent === "C4"'), "esperar Do4 en inglés");
+  await changeLanguage("es");
+  check("Cambiar de idioma conserva la nota pendiente y la espera", await ui(`
+    return el("expected").textContent === "Do4" && el("state").textContent === "Esperando tu nota";
+  `));
+  await ui('el("closeSettings").click()');
+  await changeLanguage("en");
+  await ui('el("closeSettings").click(); el("helpLink").click()');
+  await waitFor(() => ui('return !el("help").hidden'), "abrir la ayuda en inglés");
+  check("La ayuda funciona en inglés a 320 px", await ui(`
+    return el("ayuda-tramos").textContent.includes("Loop a passage") &&
+      el("help").scrollWidth <= el("help").clientWidth;
+  `));
+  const beforeReopen = events.filter(e => e.method === "Runtime.exceptionThrown" || e.method === "Log.entryAdded");
+  await navigate("about:blank");
+  await navigate(ORIGIN + "/");
+  events.push(...beforeReopen);
+  check("Al volver sin conexión se conserva el idioma", await ui(`
+    return document.title === "MIDICoach · Piano practice" && el("language").value === "en" &&
+      el("keys").value === "61" && el("settingsBtn").ariaLabel === "Settings";
+  `));
+  await ui('el("libraryBtn").click(); el("historyBtn").click()');
+  await waitFor(() => ui('return !el("historyPanel").hidden'), "historial en inglés");
+  check("Se conserva un solo resumen de la canción con las omisiones en inglés", await ui(`
+    const rows = [...el("libraryList").children].filter(row => row.textContent.includes("Canción"));
+    return rows.length === 1 && rows[0].textContent.includes("Missed 1") && rows[0].textContent.includes("No keys played");
+  `));
+  await ui('el("songsBtn").click()');
+  await waitFor(() => ui('return el("libraryList").textContent.includes("Canción.mid")'), "copia en inglés");
+  await ui('el("libraryList").querySelector("button").click()');
+  await waitFor(() => ui('return !el("library").open'), "abrir la copia en inglés");
+  check("El punto de continuación sigue asociado al MIDI guardado", await ui(`
+    return !el("resumePrompt").hidden && el("resumeDetails").textContent.includes("Last practice") &&
+      el("resumeDetails").textContent.includes("At your pace");
+  `));
+  await ui('el("continuePractice").click()');
+  await waitFor(() => ui('return el("playLabel").textContent === "Resume"'), "reanudar en inglés");
+  check("La práctica se restaura en pausa y con la pista original", await ui(`
+    return el("state").textContent === "Paused" && el("tracks").textContent.includes("Ajustes");
+  `));
+
   const sampleOffline = await evaluate("fetch('/samples/salamander/C4.mp3').then(async r => r.status + ':' + (await r.arrayBuffer()).byteLength)");
   check("Sin conexi\u00f3n: la muestra ya usada sigue disponible", sampleOffline === sampleOnline, sampleOffline);
   const notCached = await evaluate("fetch('/samples/salamander/A0.mp3').then(r => 'respuesta ' + r.status, e => 'error de red')");
@@ -221,6 +372,10 @@ try {
   check("Sin excepciones de JavaScript en la p\u00e1gina sin conexi\u00f3n", errors.length === 0, errors.map((e) => JSON.stringify(e.params).slice(0, 200)).join(" | "));
 
   ws.close();
+}
+
+try {
+  await runChecks();
 } catch (err) {
   check("Ejecuci\u00f3n de la verificaci\u00f3n", false, String(err?.message ?? err));
 } finally {

@@ -136,7 +136,7 @@ describe("PianoSampler: carga", () => {
     await s.load();
     assert.equal(s.state, "ready");
     assert.equal(s.loaded, 29);
-    assert.match(states.at(-1)![1], /faltan 1/);
+    assert.match(states.at(-1)![1], /falta 1 muestra\)/);
     assert.ok(s.pick(105), "la nota aguda usa la muestra m\u00e1s cercana disponible");
   });
 

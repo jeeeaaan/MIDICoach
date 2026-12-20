@@ -4,6 +4,8 @@
 
 A Progressive Web App (PWA) for practicing piano with MIDI files. The song pauses until you play the correct note or chord on your MIDI keyboard, allowing you to learn at your own pace.
 
+The app starts in Spanish. Open **Ajustes → Idioma** and select **English**. To switch back, choose **Settings → Language → Español**. Both languages work offline. Your browser remembers the language locally. Switching language changes note names from Do, Re, Mi to C, D, E while keeping your place, file names and track names.
+
 ## Features
 
 - **MIDI file loading:** Practice with your own `.mid` or `.midi` files.
@@ -11,16 +13,40 @@ A Progressive Web App (PWA) for practicing piano with MIDI files. The song pause
 - **Physical MIDI keyboard support:** Connect a compatible keyboard to detect the notes you play.
 - **Playback controls:** Start, pause, resume, or restart a practice session.
 - **Progress tracking:** Monitor your progress throughout the song.
-- **Practice summary:** Choose **Practicar este tramo** to loop the passage with the most mistakes. Adjust the start and end before playing. Pause a loop to review your totals.
+- **Practice summary:** Choose **Practice this section** to prepare a review loop. Adjust the boundaries and speed before playing. Pause the loop to review your totals.
 - **Installable application:** Designed as a PWA that can be installed on compatible devices.
+
+## Rhythm practice
+
+Open **Options → Rhythm**, enable **Practice with rhythm** and press **Start**. The song keeps moving even when you miss notes. Use MIDI or the on-screen keyboard. Changing this option restarts the attempt. Turn it off to return to self-paced practice.
+
+Play within 80 ms of the beat for an on-time result. Attacks more than 80 ms and up to 200 ms from the beat register as early or late. Each chord counts once, based on the key farthest from the beat. An incomplete chord counts as one miss. Notes outside the adapted range are excluded. Microphone input remains available in self-paced practice only.
+
+## Metronome
+
+Turn on **Settings → Sound → Metronome** and adjust its volume. It starts off and works in self-paced practice, rhythm practice and listening mode, even with song audio off and no piano connected. Use headphones with microphone input so the microphone does not pick up the clicks.
+
+A higher click marks the first beat of each bar. The metronome follows tempo, time signature and playback speed. It falls silent during pauses and while the song waits for a note. The four count-in beats use the tempo and meter at the start of the selected section.
+
+## Progress by song
+
+In **Library → History**, filter by song and date range to see sessions and active practice time. Waiting for a note or chord counts as practice. Pauses, count-ins and **Listen** are excluded.
+
+Each attempt is compared with the previous one in the selected period that matches the song, section, practice type, tracks, speed, keyboard range, count-in and input. Errors include wrong keys plus chord timeouts in self-paced practice or early, late and missed events in rhythm practice. Averages only include completed laps. Totals include the current lap too. Older sessions keep their original data.
+
+## Review across sessions
+
+If the same kind of error occurs at the same note or chord in two consecutive comparable sessions, the summary explains where and why to review. Choose **Practice this section** to prepare an A–B loop. Complete a lap and pause to check whether errors per lap went down. You can narrow the section around the same chord. Keep the tracks, speed, mode, range, count-in and input unchanged for a comparison.
+
+Open **Library → History → Errors by passage** for wrong keys, chord timeouts and timing errors. Partial laps appear separately. Older summaries without this detail remain available and are excluded from passage comparisons.
 
 ## Back up your practice
 
-Open **Biblioteca → Datos** to see estimated storage use and export a JSON backup. It includes MIDI files saved to your library, session summaries, fingerings and resume points. Keep the originals, especially for songs you opened without saving.
+Open **Library → Data** to see estimated storage use and export a JSON backup. It includes MIDI files saved to your library, session summaries, fingerings and resume points. Keep the originals, especially for songs you opened without saving.
 
-On another device, choose **Importar**, review any conflicts and select **Combinar**. Local data takes priority unless you choose to replace conflicting entries. Identical MIDI files are recognized even if renamed. Keyboard range and calibration stay on each device.
+On another device, choose **Import**, review any conflicts and select **Merge**. Local data takes priority unless you choose to replace conflicting entries. Identical MIDI files are recognized even if renamed. Keyboard range and calibration stay on each device.
 
-Use **Historial → Borrar sesión** to delete one summary or **Canciones → Quitar** to remove just the saved MIDI. To delete all data for one song, select it in **Datos** and confirm.
+Use **History → Delete session** to delete one summary or **Songs → Remove** to remove just the saved MIDI. To delete all data for one song, select it in **Data** and confirm.
 
 ## Technologies
 

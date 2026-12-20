@@ -1,3 +1,4 @@
+import { msg } from "../i18n";
 /**
  * Piano de muestras (Salamander Grand Piano V3, Alexander Holm, CC BY 3.0:
  * https://creativecommons.org/licenses/by/3.0/). Se usan 30 muestras (una capa de
@@ -80,7 +81,7 @@ export class PianoSampler {
   load(): Promise<void> {
     if (this.current === "ready") return Promise.resolve();
     if (this.loading) return this.loading;
-    this.set("loading", "Cargando sonido de piano…");
+    this.set("loading", msg("Cargando sonido de piano…"));
     this.loading = this.run().finally(() => {
       this.loading = null;
     });
@@ -96,7 +97,7 @@ export class PianoSampler {
     const results = await Promise.allSettled(
       SAMPLE_SPECS.filter((s) => !this.buffers.has(s.midi)).map(async (spec) => {
         const res = await fetchFn(`${this.opts.baseUrl}${spec.name}.mp3`);
-        if (!res.ok) throw new Error(`HTTP ${res.status} en ${spec.name}`);
+        if (!res.ok) throw new Error(msg("HTTP {0} en {1}", res.status, spec.name));
         const data = await res.arrayBuffer();
         this.buffers.set(spec.midi, await this.ctx.decodeAudioData(data));
       }),
@@ -104,13 +105,14 @@ export class PianoSampler {
     if (this.buffers.size === 0) {
       const first = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
       const why = first?.reason instanceof Error ? ` (${first.reason.message})` : "";
-      this.set("error", `No se pudo cargar el sonido de piano${why}. Se usa el sonido básico.`);
+      this.set("error", msg("No se pudo cargar el sonido de piano{0}. Se usa el sonido básico.", why));
       return;
     }
     const missing = SAMPLE_SPECS.length - this.buffers.size;
     this.set(
       "ready",
-      missing === 0 ? "Sonido de piano listo" : `Sonido de piano listo (faltan ${missing} muestras)`,
+      missing === 0 ? msg("Sonido de piano listo") :
+        missing === 1 ? msg("Sonido de piano listo (falta 1 muestra)") : msg("Sonido de piano listo (faltan {0} muestras)", missing),
     );
   }
 

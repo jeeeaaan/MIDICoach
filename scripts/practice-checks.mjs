@@ -35,12 +35,19 @@ export async function runPracticeChecks(frame, filename, log) {
   check(el("welcome").getClientRects().length && !el("panelView").getClientRects().length,
     "La bienvenida muestra el piano antes de cargar una canción");
   click("settingsBtn");
+  check(!el("metronome").checked && el("metronomeVolume").disabled, "El metrónomo empieza apagado");
+  click("metronome");
+  check(!el("metronomeVolume").disabled && el("volume").disabled && !el("audio").checked,
+    "El metrónomo se activa sin MIDI y sin activar el audio de la canción");
+  click("metronome");
   check(!el("midiField").hidden && el("toleranceField").hidden && !el("audioHint").hidden,
     "Ajustes muestra la entrada MIDI y explica cómo activar el audio");
   click("closeSettings");
   check(el("settings").hidden && frame.contentDocument.activeElement === el("settingsBtn"),
     "Cerrar Ajustes devuelve el foco al botón");
   const originalStyle = frame.style.cssText;
+  check(el("language").value === "es" && frame.contentDocument.documentElement.lang === "es",
+    "El idioma inicial es español");
   for (const [width, height] of [[360, 740], [740, 360]]) {
     frame.style.width = width + "px";
     frame.style.height = height + "px";
@@ -67,6 +74,21 @@ export async function runPracticeChecks(frame, filename, log) {
     }
   }
   frame.style.cssText = originalStyle;
+  select("language", "en");
+  for (const [width, height] of [[320, 740], [740, 360]]) {
+    frame.style.width = width + "px";
+    frame.style.height = height + "px";
+    for (const mode of ["listen", "practice"]) {
+      select("mode", mode);
+      const panel = el("panelView");
+      const options = el("practiceOptionsTitle").getBoundingClientRect();
+      const control = el(mode === "listen" ? "listenAudio" : "practiceSpeed").getBoundingClientRect();
+      check(panel.scrollWidth <= panel.clientWidth && (control.right <= options.left || control.bottom <= options.top),
+        "La barra en inglés cabe a " + width + " px en " + el("mode").selectedOptions[0].text);
+    }
+  }
+  frame.style.cssText = originalStyle;
+  select("language", "es");
   select("mode", "listen");
   click("practiceOptionsTitle");
   check(el("optionPicker").hidden && !el("tracks").hidden && el("practiceSection").hidden &&
@@ -122,17 +144,131 @@ export async function runPracticeChecks(frame, filename, log) {
   });
   click("connect");
   await until(() => typeof input.onmidimessage === "function", "Conexión MIDI simulada");
-  click("play");
-  await until(() => el("expected").textContent.includes("Mi4"), "Esperar Mi4");
-  check(!el("expectedStat").hidden && !el("errorStat").hidden && !el("pct").hidden,
-    "Practicar muestra la nota pendiente, errores y porcentaje");
   const playNote = midi => {
     input.onmidimessage({ data: Uint8Array.of(0x90, midi, 80) });
     input.onmidimessage({ data: Uint8Array.of(0x80, midi, 0) });
   };
+  // Controlar el reloj de la práctica evita que la carga del navegador altere la puntuación.
+  let tick = win().performance.now();
+  Object.defineProperty(win().performance, "now", { configurable: true, value: () => tick });
+  click("practiceOptionsTitle");
+  click("tracksChoice");
+  el("tracks").querySelectorAll("input")[1].click();
+  click("sectionChoice");
+  select("practiceScope", "section");
+  select("practiceEnd", el("practiceEnd").options[4].value);
+  click("practiceOptionsTitle");
+  // Dos acordes de la misma ventana de cuatro segundos. El segundo solo falla en un intento.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    click(attempt === 1 ? "play" : "playAgain");
+    playNote(61);
+    [48, 52, 55, 64].forEach(playNote);
+    for (const midi of [64, 65, 67]) {
+      tick += 600;
+      playNote(midi);
+    }
+    tick += 600;
+    if (attempt === 2) [61, 61, 61].forEach(playNote);
+    [43, 50, 55, 67].forEach(playNote);
+    await until(() => !el("practiceReport").hidden, "Cerrar intento " + attempt);
+    if (attempt === 1) check(el("recurringPassage").hidden, "Un solo intento no se presenta como dificultad recurrente");
+  }
+  await until(() => !el("recurringPassage").hidden, "Detectar el fallo repetido en el primer acorde");
+  check(el("recurringPassage").textContent.includes("2 sesiones") && el("recurringPassage").textContent.includes("MIDI") &&
+    el("recurringPassage").textContent.includes("Sin cambio por vuelta") &&
+    el("practiceReportPrompt").textContent.includes("0:00,6"), "El resumen explica por qué repasar el primer acorde y no el fallo aislado");
+  click("reviewPassage");
+  check(el("practiceScope").value === "repeat" && el("practiceStart").selectedIndex === 0 &&
+    el("practiceEnd").selectedIndex === 1 && !el("practiceSpeed").disabled && !el("practiceStart").disabled,
+    "El repaso recurrente deja ajustar límites y velocidad antes de empezar");
+  click("practiceOptionsTitle");
+  click("play");
+  [48, 52, 55, 64].forEach(playNote);
+  tick += 600;
+  playNote(64);
+  click("play");
+  await until(() => !el("passageImprovement").hidden, "Comparar un repaso limpio con el acorde anterior");
+  check(el("passageImprovement").textContent.includes("de 1 a 0") && el("recurringPassage").hidden,
+    "Al pausar el repaso limpio se confirma la mejora sin sugerir de nuevo el acorde");
+  select("language", "en");
+  check(el("passageImprovement").textContent.includes("from 1 to 0") && el("playLabel").textContent === "Resume",
+    "La mejora se traduce sin perder la pausa ni volver a practicar");
+  select("language", "es");
+  click("restart");
+  click("practiceOptionsTitle");
+  click("sectionChoice");
+  select("practiceScope", "section");
+  select("practiceEnd", el("practiceEnd").options[5].value);
+  select("practiceStart", el("practiceStart").options[3].value);
+  click("rhythmChoice");
+  check(!el("practiceRhythm").checked, "La práctica predeterminada espera cada acorde");
+  click("practiceRhythm");
+  check(el("inputMode").querySelector('[value="mic"]').disabled && !el("rhythmWindow").hidden,
+    "Ritmo explica la tolerancia y excluye la entrada de micrófono");
+  click("practiceOptionsTitle");
+  click("play");
+  tick += 860;
+  playNote(67);
+  tick += 1140;
+  await until(() => el("expected").textContent === "Fa4", "El reloj supera el acorde sin tocarlo");
+  tick += 200;
+  playNote(65);
+  await until(() => !el("practiceReport").hidden, "Terminar el tramo en Ritmo");
+  check(el("rhythmTotals").textContent === "A tiempo 1 · Anticipaciones 1 · Retrasos 0 · Omisiones 1" &&
+    el("practiceReportTitle").textContent.includes("Ritmo"), "Una anticipación, un acorde omitido y un acierto MIDI se registran una sola vez");
+
+  click("practiceOptionsTitle");
+  click("tracksChoice");
+  el("tracks").querySelectorAll("input")[1].click();
+  click("sectionChoice");
+  select("practiceStart", el("practiceStart").options[0].value);
+  select("practiceEnd", el("practiceEnd").options[0].value);
+  click("practiceOptionsTitle");
+  click("play");
+  tick += 1130;
+  const canvas = el("stage");
+  const rect = canvas.getBoundingClientRect();
+  // En la melodía de la demo, Mi4 es la duodécima de 22 teclas blancas.
+  canvas.setPointerCapture = () => {};
+  for (const type of ["pointerdown", "pointerup"]) {
+    const pointer = new (win().PointerEvent)(type, { pointerId: 3, pointerType: "touch",
+      clientX: rect.left + rect.width * 11.5 / 22, clientY: rect.bottom - 8 });
+    Object.defineProperty(pointer, "timeStamp", { value: tick });
+    canvas.dispatchEvent(pointer);
+  }
+  delete canvas.setPointerCapture;
+  await until(() => !el("practiceReport").hidden, "Terminar con Mi4 en pantalla");
+  await until(() => el("errors").textContent === "1", "Actualizar el contador de retrasos");
+  check(el("rhythmTotals").textContent === "A tiempo 0 · Anticipaciones 0 · Retrasos 1 · Omisiones 0",
+    "La tecla de pantalla pulsada 130 ms tarde registra un retraso");
+  click("libraryBtn");
+  click("historyBtn");
+  await until(() => !el("historyPanel").hidden, "Leer los dos intentos de ritmo");
+  const failures = Array.from(el("libraryList").querySelectorAll("details")).find(d =>
+    d.closest("li").textContent.includes("Teclas equivocadas 4"));
+  failures.querySelector("summary").click();
+  await until(() => failures.querySelectorAll("small").length === 2, "Ver ambos grupos con fallos");
+  check(failures.textContent.includes("2,4 s · Teclas equivocadas 3"), "El historial muestra los fallos por instante de la canción");
+  check(el("libraryList").textContent.includes("Teclado en pantalla") &&
+    el("libraryList").textContent.includes("Omisiones 1") && el("libraryList").textContent.includes("MIDI"),
+    "El historial distingue el ritmo con MIDI y pantalla");
+  click("closeLibrary");
+  delete win().performance.now;
+  click("practiceOptionsTitle");
+  click("rhythmChoice");
+  click("practiceRhythm");
+  click("clearSection");
+  click("practiceOptionsTitle");
+  click("play");
+  await until(() => el("expected").textContent.includes("Mi4"), "Esperar Mi4");
+  check(!el("expectedStat").hidden && !el("errorStat").hidden && !el("pct").hidden,
+    "Practicar muestra la nota pendiente, errores y porcentaje");
+  check(el("state").textContent === "Esperando tu nota", "Al salir de Ritmo se vuelve a esperar Mi4");
   playNote(62);
   await until(() => el("errors").textContent === "1", "Registrar tecla equivocada");
   check(el("done").textContent === "0 / 15", "Una tecla equivocada registra el error y mantiene la práctica en espera");
+  // click() sintético conserva el foco de teclado de Quitar tramo en el botón Reproducir.
+  el("enterFullscreen").focus();
   click("enterFullscreen");
   const panelStyle = () => win().getComputedStyle(el("panelView"));
   await until(() => panelStyle().opacity === "0" && panelStyle().pointerEvents === "none",
@@ -375,6 +511,24 @@ export async function runPracticeChecks(frame, filename, log) {
   await until(() => el("done").textContent === "0 / 6", "Preparar el repaso de la canción desde el resumen");
   check(el("practiceScope").value === "repeat" && el("practiceEnd").selectedIndex === 1 &&
     el("practiceStart").selectedIndex === 0, "El repaso del último acorde incluye el anterior completo");
+  click("practiceOptionsTitle");
+  for (const rate of ["0.75", "1"]) {
+    click("restart");
+    select("practiceSpeed", rate);
+    click("play");
+    await until(() => el("expected").textContent.includes("Do2") && el("state").textContent.includes("Esper"),
+      "Iniciar un nuevo intento al " + rate);
+    [36, 40, 43].forEach(playNote);
+    await until(() => el("expected").textContent.includes("Si2") && el("state").textContent.includes("Esper"),
+      "Completar la vuelta al " + rate);
+    [43, 47, 50].forEach(playNote);
+    await until(() => el("expected").textContent.includes("Do2") && el("state").textContent.includes("Esper"),
+      "Empezar la vuelta parcial");
+    playNote(61);
+    click("play");
+  }
+  click("practiceOptionsTitle");
+  click("sectionChoice");
   click("clearSection");
   click("practiceOptionsTitle");
   select("practiceSpeed", "1");
@@ -702,6 +856,11 @@ export async function runPracticeChecks(frame, filename, log) {
   select("patternEnd", el("patternEnd").options[0].value);
   click("previewRepetitions");
   check(el("repetitionPreview").textContent.includes("encontradas: 3. Con cambios: 1."), "La vista previa cuenta tres repeticiones y propone un cambio");
+  select("language", "en");
+  check(el("fingeringNote").value === "0:6" && el("fingeringEnd").selectedIndex === 11 &&
+    el("patternEnd").selectedIndex === 0 && el("repetitionPreview").textContent.includes("Repeats found: 3"),
+    "Traducir la digitación conserva la nota, los límites y la vista previa");
+  select("language", "es");
   select("fingeringNote", "0:11");
   check(el("fingeringFinger").value === "", "La vista previa todavía no modifica la nota");
   click("applyRepetitions");
@@ -715,11 +874,25 @@ export async function runPracticeChecks(frame, filename, log) {
   check(el("library").scrollWidth <= el("library").clientWidth, "La biblioteca cabe en 320 px");
   click("historyBtn");
   await until(() => !el("clearHistory").hidden, "Leer historial tras recargar");
+  check(el("library").scrollWidth <= el("library").clientWidth, "Los filtros y resultados caben en 320 px");
+  const songOption = Array.from(el("historySong").options).find(o => o.text === "rango");
+  select("historySong", songOption.value);
+  select("historyDays", "7");
+  check(el("historySummary").textContent.includes("5 sesiones") && el("historySummary").textContent.includes("Tiempo efectivo") &&
+    Array.from(el("libraryList").children).every(li => li.textContent.includes("rango")),
+    "Los filtros delimitan el historial y el tiempo efectivo por canción y periodo");
   const loops = Array.from(el("libraryList").children).filter(li => li.textContent.includes("Repetición") &&
     li.textContent.includes("rango"));
-  check(loops.length === 1 && loops[0].textContent.includes("Notas 21"),
+  check(loops.length === 3 && loops[2].textContent.includes("Notas 21") && loops[2].textContent.includes("61 teclas"),
     "El historial conserva una sesión acumulada al pausar dos veces el bucle");
-  loops[0].querySelector("button").click();
+  check(loops[1].textContent.includes("Anterior 0,33 → Actual 0") && loops[1].textContent.includes("Teclas equivocadas 1") &&
+    loops[1].textContent.includes("75 %") && loops[1].textContent.includes("MIDI") && loops[1].textContent.includes("A–B"),
+    "Al 75 % compara tres vueltas con una y excluye el error de la vuelta parcial");
+  check(loops[0].textContent.includes("100 %") && loops[0].textContent.includes("Sin intento previo comparable"),
+    "El intento al 100 % se muestra por separado");
+  select("historySong", "");
+  select("historyDays", "0");
+  Array.from(el("libraryList").children).find(li => li.textContent.includes("Notas 21")).querySelector("button").click();
   await until(() => !el("library").open && el("songInfo").textContent.includes("rango"), "Abrir desde historial");
   click("libraryBtn");
   await until(() => el("libraryList").children.length === 1 && el("clearHistory").hidden, "Ver copia guardada");

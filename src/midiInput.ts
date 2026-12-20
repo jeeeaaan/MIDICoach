@@ -1,3 +1,4 @@
+import { msg } from "./i18n";
 export interface MidiDevice {
   id: string;
   name: string;
@@ -6,7 +7,7 @@ export interface MidiDevice {
 export type StatusKind = "info" | "ok" | "error";
 
 export interface MidiInputHandlers {
-  onNoteOn(midi: number, velocity: number): void;
+  onNoteOn(midi: number, velocity: number, timestamp: number): void;
   onNoteOff(midi: number): void;
   onStatus(text: string, kind: StatusKind): void;
   /** Lista actual de dispositivos y el seleccionado (o null). */
@@ -52,7 +53,7 @@ export class MidiInput {
   async connect(): Promise<void> {
     if (!this.injected && !MidiInput.supported()) {
       this.handlers.onStatus(
-        "Este navegador no admite Web MIDI. Usa Chrome o Edge en una computadora.",
+        msg("Este navegador no admite Web MIDI. Usa Chrome o Edge en una computadora."),
         "error",
       );
       return;
@@ -66,7 +67,7 @@ export class MidiInput {
       this.access = await this.requestAccess();
     } catch {
       this.handlers.onStatus(
-        "No se obtuvo permiso para usar dispositivos MIDI. Revisa los permisos del sitio.",
+        msg("No se obtuvo permiso para usar dispositivos MIDI. Revisa los permisos del sitio."),
         "error",
       );
       return;
@@ -83,13 +84,13 @@ export class MidiInput {
     }
     const input = this.access.inputs.get(id);
     if (!input) {
-      this.handlers.onStatus("Ese dispositivo ya no está disponible.", "error");
+      this.handlers.onStatus(msg("Ese dispositivo ya no está disponible."), "error");
       this.refresh(false);
       return;
     }
     this.selected = input;
     input.onmidimessage = (e) => this.onMessage(e);
-    this.handlers.onStatus(`Piano conectado: ${input.name ?? "dispositivo MIDI"}`, "ok");
+    this.handlers.onStatus(msg("Piano conectado: {0}", input.name ?? msg("dispositivo MIDI")), "ok");
     this.refresh(false);
   }
 
@@ -110,12 +111,12 @@ export class MidiInput {
     }
     if (autoSelect && list.length === 0) {
       this.handlers.onStatus(
-        "No se detectó ningún piano MIDI. Conéctalo por USB y vuelve a intentarlo.",
+        msg("No se detectó ningún piano MIDI. Conéctalo por USB y vuelve a intentarlo."),
         "error",
       );
     }
     this.handlers.onDevices(
-      list.map((d) => ({ id: d.id, name: d.name ?? "Dispositivo MIDI" })),
+      list.map((d) => ({ id: d.id, name: d.name ?? msg("Dispositivo MIDI") })),
       this.selected?.id ?? null,
     );
   }
@@ -125,9 +126,9 @@ export class MidiInput {
     if (!port || port.type !== "input") return;
 
     if (this.selected && port.id === this.selected.id && port.state === "disconnected") {
-      const name = port.name ?? "el piano";
+      const name = port.name ?? msg("el piano");
       this.detach();
-      this.handlers.onStatus(`Se desconectó ${name}. Conéctalo de nuevo para seguir.`, "error");
+      this.handlers.onStatus(msg("Se desconectó {0}. Conéctalo de nuevo para seguir.", name), "error");
       // Si queda otro piano, se usa: así la lista no muestra uno que en realidad no está conectado.
       const other = this.devices().find((d) => d.id !== port.id && d.state !== "disconnected");
       if (other) {
@@ -147,7 +148,7 @@ export class MidiInput {
   private onMessage(e: MIDIMessageEvent): void {
     const msg = parseMidiMessage(e.data);
     if (!msg) return;
-    if (msg.type === "on") this.handlers.onNoteOn(msg.note, msg.velocity);
+    if (msg.type === "on") this.handlers.onNoteOn(msg.note, msg.velocity, e.timeStamp);
     else this.handlers.onNoteOff(msg.note);
   }
 }

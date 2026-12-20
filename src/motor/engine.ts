@@ -1,5 +1,6 @@
 import { groupNotes } from "./chords";
 import { PausableClock } from "./clock";
+import { RhythmJudge } from "./rhythm";
 import type {
   EngineEvent,
   EngineOptions,
@@ -11,17 +12,18 @@ import type {
 
 type Listener = (event: EngineEvent) => void;
 const REPEAT_TAIL_SEC = 0.5;
-const COUNT_IN_BEATS = 4;
+export const COUNT_IN_BEATS = 4;
+const RHYTHM_LEAD_SEC = 1;
 
 /**
- * Motor de práctica "esperar la nota".
+ * Motor de práctica. Por defecto espera la nota. En Ritmo el reloj avanza sin techo.
  *
  * Uso típico en la interfaz:
  *   - llamar `update()` en cada frame (requestAnimationFrame);
  *   - llamar `noteOn(midi, event.timeStamp)` desde la Web MIDI API;
  *   - leer `getSnapshot().time` para dibujar notas y sincronizar audio.
  *
- * El reloj queda limitado por un "techo" en el tiempo de la nota pendiente, de
+ * En la práctica habitual el techo es el tiempo de la nota pendiente, de
  * modo que el congelamiento es exacto y no depende de la frecuencia de `update()`.
  */
 export class PracticeEngine {
@@ -35,6 +37,7 @@ export class PracticeEngine {
   private readonly leadInSec: number;
   private readonly countInBeatSec: number;
   private readonly repeat: boolean;
+  private readonly rhythm?: RhythmJudge;
   private readonly listeners = new Set<Listener>();
 
   private state: EngineState = "idle";
@@ -57,6 +60,7 @@ export class PracticeEngine {
     const beat = options.countInBeatSec ?? 0;
     this.countInBeatSec = Number.isFinite(beat) && beat > 0 ? beat : 0;
     this.repeat = options.repeat ?? false;
+    if (options.rhythm) this.rhythm = new RhythmJudge();
     this.groups = groupNotes(notes, (options.groupToleranceMs ?? 30) / 1000);
     this.totalNotes = this.groups.reduce((sum, g) => sum + g.notes.length, 0);
     this.clock = new PausableClock(this.now);
@@ -69,7 +73,11 @@ export class PracticeEngine {
   }
 
   setRate(rate: number): void {
-    if (!Number.isFinite(rate) || rate <= 0) return;
+    if (!Number.isFinite(rate) || rate <= 0 || rate === this.rate) return;
+    if (this.rhythm) {
+      this.update();
+      this.rhythm.changingRate(this.groups, this.index, this.clock.getTime(), this.rate);
+    }
     this.clock.setRate(rate);
     this.rate = rate;
   }
@@ -90,9 +98,10 @@ export class PracticeEngine {
     this.completedNotes = this.groups.slice(0, this.index).reduce((n, g) => n + g.notes.length, 0);
     this.errors = errors;
     const target = this.groups[this.index].time;
-    this.clock.setCeiling(target);
-    this.clock.seek(target);
-    this.stateBeforePause = "waiting";
+    this.clock.setCeiling(this.rhythm ? Infinity : target);
+    const lead = this.index === 0 && this.countInBeatSec ? COUNT_IN_BEATS * this.countInBeatSec : RHYTHM_LEAD_SEC;
+    this.clock.seek(this.rhythm ? target - lead : target);
+    this.stateBeforePause = this.rhythm ? "running" : "waiting";
     this.state = "paused";
     return true;
   }
@@ -110,6 +119,7 @@ export class PracticeEngine {
   }
 
   pause(): void {
+    if (this.rhythm) this.update();
     if (this.state !== "running" && this.state !== "waiting") return;
     this.stateBeforePause = this.state;
     this.clock.pause();
@@ -135,6 +145,10 @@ export class PracticeEngine {
 
   /** Llamar en cada frame. Detecta la llegada a la nota pendiente y expira ventanas de acorde. */
   update(): void {
+    if (this.rhythm) {
+      if (this.state === "running") this.updateRhythm(this.clock.getTime());
+      return;
+    }
     if (this.state === "running" && this.clock.atCeiling()) {
       if (this.repeatingAtEnd) {
         this.resetProgress();
@@ -163,6 +177,20 @@ export class PracticeEngine {
 
   /** Registra una tecla presionada. `timestamp` en ms, mismo origen que `now` (performance.now). */
   noteOn(midi: number, timestamp: number = this.now()): void {
+    if (this.rhythm) {
+      if (this.state !== "running") return;
+      // MIDI y PointerEvent comparten el origen temporal de performance.now().
+      const delay = Math.max(0, this.now() - timestamp);
+      const time = this.clock.getTime() - delay * this.rate / 1000;
+      if (this.countInRemaining(time) || this.repeatingAtEnd) return;
+      const hit = this.rhythm.press(this.groups, this.index, midi, time, this.rate);
+      if (hit) {
+        if (hit.type === "wrongNote") this.errors++;
+        this.emit(hit);
+      }
+      this.update();
+      return;
+    }
     if (this.repeatingAtEnd) return;
     this.update();
     const group = this.acceptingGroup();
@@ -187,7 +215,7 @@ export class PracticeEngine {
 
   getSnapshot(): EngineSnapshot {
     const group = this.groups[this.index] ?? null;
-    const matchedMidis = [...this.matched.keys()].sort((a, b) => a - b);
+    const matchedMidis = this.rhythm?.matched(this.index) ?? [...this.matched.keys()].sort((a, b) => a - b);
     const time = this.clock.getTime();
     const countInBeats = this.state === "idle" ? 0 : this.countInRemaining(time);
     return {
@@ -200,7 +228,7 @@ export class PracticeEngine {
       progress: this.totalNotes === 0 ? 1 : this.completedNotes / this.totalNotes,
       errors: this.errors,
       currentGroup: group,
-      pendingMidis: group ? group.midis.filter((m) => !this.matched.has(m)) : [],
+      pendingMidis: group ? group.midis.filter((m) => !matchedMidis.includes(m)) : [],
       matchedMidis,
       ...(countInBeats > 0 ? { countInBeats } : {}),
     };
@@ -213,11 +241,38 @@ export class PracticeEngine {
 
   // ---- Internos ----
 
+  private updateRhythm(time: number): void {
+    if (!this.rhythm) return;
+    if (this.repeatingAtEnd) {
+      if (time < this.groups[this.groups.length - 1].time + REPEAT_TAIL_SEC) return;
+      this.resetProgress();
+      this.emit({ type: "loopRestarted" });
+      return;
+    }
+    // Un frame tardío puede cerrar varios grupos. No se mueve el reloj al evaluarlos.
+    while (this.index < this.groups.length) {
+      const group = this.groups[this.index];
+      const result = this.rhythm.evaluate(group, time, this.rate);
+      if (!result) return;
+      if (result.timing !== "onTime") this.errors++;
+      this.completedNotes += group.notes.length;
+      this.index++;
+      this.emit({ type: "groupCompleted", group, ...result });
+    }
+    if (this.repeat) this.repeatingAtEnd = true;
+    else {
+      this.clock.pause();
+      this.setState("finished");
+      this.emit({ type: "finished" });
+    }
+  }
+
   private resetProgress(): void {
     this.index = 0;
     this.completedNotes = 0;
     this.errors = 0;
     this.repeatingAtEnd = false;
+    this.rhythm?.reset();
     this.clearChord();
     this.arm();
   }
@@ -226,9 +281,10 @@ export class PracticeEngine {
     const first = this.groups[0];
     // Evita esperar un silencio largo antes de la primera nota.
     let start = first ? Math.max(0, first.time - this.leadInSec) : 0;
+    if (first && this.rhythm) start = first.time - RHYTHM_LEAD_SEC;
     if (first && this.countInBeatSec > 0) start = first.time - COUNT_IN_BEATS * this.countInBeatSec;
     this.clock.seek(start);
-    this.clock.setCeiling(first ? first.time : Infinity);
+    this.clock.setCeiling(first && !this.rhythm ? first.time : Infinity);
   }
 
   private countInRemaining(time: number): number {
