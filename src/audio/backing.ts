@@ -63,7 +63,7 @@ export class BackingScheduler {
       this.requeueFuture(time);
     }
     if (state === "running" || state === "waiting") {
-      if (time < this.lastTime - EPS) this.cursor = this.firstAtOrAfter(time - EPS);
+      if (time < this.lastTime - EPS) this.seek(time);
       const horizon = Math.min(time + LOOKAHEAD_SEC * rate, ceiling ?? Infinity);
       while (this.cursor < this.notes.length) {
         const note = this.notes[this.cursor]!;

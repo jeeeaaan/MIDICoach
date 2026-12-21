@@ -1,5 +1,5 @@
 // Prueba de actualización en el perfil desechable de verify-pwa.mjs.
-// Usa el último commit del segundo roadmap y las dependencias locales del proyecto.
+// Usa el último commit del segundo o tercer roadmap y las dependencias locales.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -7,7 +7,8 @@ import { isDeepStrictEqual } from "node:util";
 import { build, preview } from "vite";
 import tone from "@tonejs/midi";
 
-const previous = "2dbd3123b22389cef4e91091978953f64dba568b";
+const fromThird = process.argv.includes("--from-roadmap3");
+const previous = fromThird ? "5e5359cbf1e5c3ad76dc7fbb5a64e2473fcb5a0b" : "2dbd3123b22389cef4e91091978953f64dba568b";
 
 async function buildPrevious(root, dir) {
   const archive = execFileSync("git", ["archive", previous, "src", "pwa", "public", "index.html",
@@ -132,7 +133,9 @@ export async function verifyUpgrade({ root, send, evaluate, navigate, waitFor, c
     await waitFor(() => evaluate("!!navigator.serviceWorker.controller"), "instalación anterior");
     const cache = () => evaluate('caches.keys().then(keys => keys.filter(k => k.startsWith("mipiano-app-")))');
     const before = await cache();
-    check("Se instala la PWA del segundo roadmap", before.length === 1 && !await ui('return !!el("language")'));
+    await evaluate("fetch('/samples/salamander/C4.mp3').then(r => r.arrayBuffer()).then(b => b.byteLength)");
+    check("Se instala la PWA del roadmap " + (fromThird ? 3 : 2), before.length === 1 &&
+      await ui('return !!el("language")') === fromThird && !await ui('return !!el("pianoBank")'));
     // En la primera visita se anuncia la instalación. Reabrir la versión instalada
     // con su controlador activo antes de iniciar la práctica que recibirá el aviso.
     await navigate(origin + "/");
@@ -155,7 +158,7 @@ export async function verifyUpgrade({ root, send, evaluate, navigate, waitFor, c
     const old = await exportBackup();
     check("El respaldo antiguo contiene MIDI, digitación, historial y el acorde pendiente",
       old.songs.length === 1 && old.fingers.length === 1 && old.sessions.length === 1 &&
-      old.sessions[0].wrong === 1 && !old.sessions[0].progress && old.points[0]?.value.time === 1);
+      old.sessions[0].wrong === 1 && !!old.sessions[0].progress === fromThird && old.points[0]?.value.time === 1);
     await click("closeLibrary");
     await click("play");
 
@@ -169,15 +172,24 @@ export async function verifyUpgrade({ root, send, evaluate, navigate, waitFor, c
     }, "sustituir la caché anterior");
     await until('el("message").textContent.includes("versión nueva")', "aviso de actualización");
     check("La actualización mantiene la práctica activa hasta recargar",
-      await ui('return !el("language") && el("expected").textContent === "Mi4"'));
+      await ui('return !el("pianoBank") && el("expected").textContent === "Mi4"'));
+    // El tercer roadmap contabiliza el tiempo practicado desde el primer respaldo.
+    // Tomar la referencia con esa sesión ya pausada en la página anterior.
+    await click("play");
+    await dataPanel();
+    const beforeReload = await exportBackup();
+    check("Antes de recargar se mantienen el error y el acorde pendiente",
+      beforeReload.sessions[0].wrong === 1 && beforeReload.points[0].value.time === 1);
     await server.close();
     server = null;
     await navigate(origin + "/");
     check("La nueva versión abre sin red en español y conserva las 61 teclas",
-      await ui('return el("language").value === "es" && el("keys").value === "61"'));
+      await ui('return el("language").value === "es" && el("keys").value === "61" && el("pianoBank").value === "light"'));
+    check("La actualización conserva la muestra del banco Ligero sin red",
+      await evaluate("fetch('/samples/salamander/C4.mp3').then(r => r.arrayBuffer()).then(b => b.byteLength === 78718)"));
     await dataPanel();
     check("La actualización conserva todos los datos anteriores sin inventar métricas",
-      equivalent(old, await exportBackup()));
+      equivalent(beforeReload, await exportBackup()));
     await navigate(origin + "/");
     await openSaved();
     check("Se recuperan el tramo, el 75 % y el error de la sesión anterior", await ui(`

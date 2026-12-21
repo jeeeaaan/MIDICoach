@@ -8,6 +8,7 @@ import { basename, join } from "node:path";
 import { preview } from "vite";
 import tone from "@tonejs/midi";
 import { runPracticeChecks } from "./practice-checks.mjs";
+import { runExpressionChecks } from "./expression-checks.mjs";
 
 const browserPath = [
   process.env.BROWSER_PATH,
@@ -18,7 +19,8 @@ const browserPath = [
 ].find(path => path && existsSync(path));
 if (!browserPath) throw new Error("Indica el ejecutable de Chrome o Edge en BROWSER_PATH.");
 
-const midiPath = process.argv[2];
+const expression = process.argv[2] === "--expression";
+const midiPath = expression ? undefined : process.argv[2];
 const fixture = new tone.Midi();
 for (const [name, chords] of [
   ["Acordes graves", [[24, 28, 31], [31, 35, 38]]],
@@ -29,6 +31,17 @@ for (const [name, chords] of [
   chords.forEach((notes, i) => notes.forEach(midi => track.addNote({ midi, time: i * 0.6, duration: 0.4 })));
 }
 const midi = midiPath && await readFile(midiPath);
+const exercise = new tone.Midi();
+const piano = exercise.addTrack();
+piano.addCC({ number: 64, time: 0.1, value: 1 });
+piano.addCC({ number: 64, time: 1.8, value: 0 });
+for (const [time, chord] of [[24, 28, 31], [24], [24], [24]].entries()) {
+  for (const note of chord) piano.addNote({ midi: note, time, duration: 0.4, velocity: 50 / 127 });
+}
+// La segunda pista comparte el canal del pedal y empieza en A, después del CC64.
+const loop = new tone.Midi(exercise.toArray());
+loop.addTrack().addNote({ midi: 72, time: 1, duration: 0.25, velocity: 50 / 127 });
+const inventory = expression && JSON.parse(await readFile(new URL("../src/audio/expressive.json", import.meta.url), "utf8"));
 const route = "/__practice-" + randomUUID();
 const profile = await mkdtemp(join(tmpdir(), "midicoach-practice-"));
 let server, browser, timeout;
@@ -42,7 +55,8 @@ try {
       name: "practice-checks",
       configurePreviewServer(app) {
         app.middlewares.use((req, res, next) => {
-          if (req.url === route + "/range") return res.end(fixture.toArray());
+          if (req.url === route + "/range") return res.end(expression ? exercise.toArray() : fixture.toArray());
+          if (expression && req.url === route + "/loop") return res.end(loop.toArray());
           if (req.url === route + "/song" && midi) return res.end(midi);
           if (req.url === route + "/result" && req.method === "POST") {
             let body = "";
@@ -56,10 +70,11 @@ try {
           res.setHeader("Content-Type", "text/html; charset=utf-8");
           // El MIDI opcional se sirve únicamente en este origen local y durante la prueba.
           const name = JSON.stringify(midiPath ? basename(midiPath) : null).replaceAll("<", "\\u003c");
-          res.end(`<!doctype html><iframe src="/" style="width:100%;height:85vh"></iframe>
+          const query = process.env.MIDICOACH_PIANO === "expressive" ? "?piano=expresivo" : "";
+          res.end(`<!doctype html><iframe src="/${query}" style="width:100%;height:85vh"></iframe>
             <script>window.onload = async () => {
               const log = [];
-              try { await (${runPracticeChecks})(document.querySelector("iframe"), ${name}, log); }
+              try { await (${expression ? runExpressionChecks : runPracticeChecks})(document.querySelector("iframe"), ${expression ? JSON.stringify(inventory) : name}, log); }
               catch (error) { log.push("FALLO " + error.message); }
               await fetch(location.pathname + "/result", {method:"POST", body:JSON.stringify(log)});
             };</script>`);

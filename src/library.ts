@@ -185,7 +185,12 @@ export function setupLibrary(pause: () => void, current: () => LibrarySong | nul
     dialog.showModal();
     void perform(() => render("songs"));
   };
-  dialog.onclose = () => { revision++; data.reset(); };
+  dialog.onclose = () => {
+    // El evento se encola. Si ya se volvió a abrir, no invalidar la lectura nueva.
+    if (dialog.open) return;
+    revision++;
+    data.reset();
+  };
   for (const tab of ["songs", "history", "data"] as const) {
     button(tab + "Btn").onclick = () => void perform(() => render(tab));
   }

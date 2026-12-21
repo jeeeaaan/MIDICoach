@@ -839,7 +839,18 @@ export async function runPracticeChecks(frame, filename, log) {
   }
   // Carga las muestras de reproducción después de medir el micrófono virtual.
   select("mode", "listen");
+  const expressive = win().location.search === "?piano=expresivo";
+  win().performance.clearResourceTimings();
   click("listenAudio");
+  await until(() => el("message").textContent === "Sonido de piano listo", "Decodificar el piano en Escuchar");
+  const samples = new Set(win().performance.getEntriesByType("resource")
+    .map(entry => new URL(entry.name).pathname).filter(path => path.endsWith(".mp3")));
+  const memory = el("pianoMemory").textContent;
+  check(el("pianoBank").value === (expressive ? "expressive" : "light") &&
+    !memory.endsWith(" 0,00 MB.") && el("pianoProgress").value > 0 &&
+    samples.size < (expressive ? 120 : 30) &&
+    [...samples].every(path => path.includes("/expressive-v1/") === expressive),
+    "Escuchar carga solo las muestras necesarias del banco elegido (" + samples.size + " de red, " + memory + ")");
   check(el("audio").checked && el("listenAudio").getAttribute("aria-pressed") === "true",
     "Activar audio desde la barra sincroniza Ajustes");
   click("listenAudio");

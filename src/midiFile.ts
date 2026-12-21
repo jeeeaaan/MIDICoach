@@ -1,6 +1,7 @@
 import { msg } from "./i18n";
 import * as toneMidi from "@tonejs/midi";
 import type { Midi as MidiType } from "@tonejs/midi";
+import { parseMidi as readEvents } from "midi-file";
 import type { NoteEvent } from "./motor";
 import { BeatMap } from "./motor/beatMap";
 
@@ -44,10 +45,50 @@ export class MidiParseError extends Error {
   }
 }
 
+/** @tonejs/midi asigna el canal a partir de las notas, por lo que una pista
+ * dedicada a CC64 puede perderlo. Leer los controladores antes de agrupar las pistas. */
+function pedalTimeline(data: Uint8Array) {
+  const changes = Array.from({ length: 16 }, () => [] as { ticks: number; down: boolean }[]);
+  let end = 0;
+  for (const track of readEvents(data).tracks) {
+    let ticks = 0;
+    for (const event of track) {
+      ticks += event.deltaTime;
+      if (event.type === "controller" && event.controllerType === 64 && event.channel !== 9) {
+        changes[event.channel].push({ ticks, down: event.value >= 64 });
+      }
+    }
+    end = Math.max(end, ticks);
+  }
+  // Pares [bajada, subida). Repetir un mismo valor no reinicia el pedal.
+  const intervals = changes.map(events => {
+    const edges: number[] = [];
+    for (const event of events.sort((a, b) => a.ticks - b.ticks)) {
+      if (event.down === (edges.length % 2 === 0)) edges.push(event.ticks);
+    }
+    if (edges.length % 2) edges.push(end);
+    return edges;
+  });
+  // Resolver cada Note Off por posición absoluta. Un salto o una vuelta A–B
+  // no dependen de haber reproducido previamente la bajada del pedal.
+  return (channel: number, off: number) => {
+    const edges = intervals[channel];
+    let lo = 0, hi = edges.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (edges[mid] <= off) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo % 2 ? edges[lo] : off;
+  };
+}
+
 /** Lee un archivo MIDI (RF-01) y extrae notas, tiempos (s) y duraciones (s) por pista. */
 export function parseMidi(data: ArrayBuffer | Uint8Array, fileName = ""): ParsedSong {
   let midi: MidiType;
+  let releaseAt: ReturnType<typeof pedalTimeline>;
   try {
+    releaseAt = pedalTimeline(data instanceof Uint8Array ? data : new Uint8Array(data));
     midi = new Midi(data);
   } catch {
     throw new MidiParseError(
@@ -63,6 +104,7 @@ export function parseMidi(data: ArrayBuffer | Uint8Array, fileName = ""): Parsed
   }
   const tracks: ParsedTrack[] = [];
   const percussion: ParsedTrack[] = [];
+  let durationSec = midi.duration;
   midi.tracks.forEach((t, index) => {
     if (t.notes.length === 0) return;
     const isDrums = t.instrument.percussion;
@@ -74,13 +116,19 @@ export function parseMidi(data: ArrayBuffer | Uint8Array, fileName = ""): Parsed
       program: t.instrument.number,
       percussion: isDrums,
       noteCount: t.notes.length,
-      notes: t.notes.map((n) => ({
-        midi: n.midi,
-        time: n.time,
-        duration: n.duration,
-        velocity: n.velocity,
-        track: index,
-      })),
+      notes: t.notes.map((n) => {
+        const note: NoteEvent = {
+          midi: n.midi, time: n.time, duration: n.duration, velocity: n.velocity, track: index,
+        };
+        const off = n.ticks + n.durationTicks;
+        const release = isDrums ? off : releaseAt(t.channel, off);
+        if (release > off) {
+          const end = header.ticksToSeconds(release);
+          note.soundingDuration = end - note.time;
+          durationSec = Math.max(durationSec, end);
+        }
+        return note;
+      }),
     };
     (isDrums ? percussion : tracks).push(parsed);
   });
@@ -92,7 +140,7 @@ export function parseMidi(data: ArrayBuffer | Uint8Array, fileName = ""): Parsed
   const bpm = midi.header.tempos[0]?.bpm;
   return {
     name: midi.header.name.trim() || fileName.replace(/\.midi?$/i, "") || "Canción",
-    durationSec: midi.duration,
+    durationSec,
     bpm: bpm ? Math.round(bpm) : null,
     beats: new BeatMap(header.ppq, header.tempos, header.timeSignatures),
     totalNotes: tracks.reduce((sum, t) => sum + t.noteCount, 0),

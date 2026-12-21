@@ -103,6 +103,28 @@ Make sure you have [Node.js](https://nodejs.org/) installed.
 
 Web MIDI support depends on the browser and operating system. A compatible desktop browser is recommended.
 
+## Piano sound and offline practice
+
+Connect your MIDI keyboard and turn on **Settings → Sound → Audio**. In Practice
+and Rhythm, each correct key responds to how hard you play it. Try playing a
+soft bass note and bringing out the melody in the same chord. Expressive also
+changes the tone. Velocity has no effect on scoring and is not stored in practice
+history. Backing tracks and Listen retain the velocities in the MIDI file.
+The welcome keyboard uses the selected piano. On-screen keys use a fixed velocity.
+
+Hold a key to let it ring. The sustain pedal (CC64) keeps released notes sounding
+on its MIDI channel. Lifting the pedal leaves held keys sounding. Each sample
+decays to its natural end. Listen and backing tracks use the pedal in the file,
+including after a seek. Chord scoring still depends on key presses.
+
+Under **Settings → Sound → Piano**, choose Light (30 samples, 2.01 MB total)
+or Expressive (120 samples, 13.75 MB). Light is the default. Your selection is
+saved on this device and you can switch during playback. The player loads upcoming
+notes on demand. Choose **Save offline** to download the entire piano. You can
+pause, resume or retry. **Free up space** removes only the selected piano’s saved
+samples, keeping the other piano, MIDI files and practice data. Both banks use Alexander
+Holm's Salamander Grand Piano V3 under CC BY 3.0. See [credits and changes](public/samples/salamander/ATTRIBUTION.txt).
+
 ## Project Status
 
 This project is under development. Features such as adapting songs to the keyboard's playable range and improving audio playback may still be undergoing testing.

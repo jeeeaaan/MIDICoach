@@ -12,7 +12,8 @@
     "icons": "node scripts/make-icons.mjs",
     "verify:pwa": "node scripts/verify-pwa.mjs",
     "verify:upgrade": "npm run build && node scripts/verify-pwa.mjs && node scripts/verify-pwa.mjs --upgrade",
-    "verify:practice": "npm run build && node scripts/verify-practice.mjs"
+    "verify:practice": "npm run build && node scripts/verify-practice.mjs",
+    "verify:expression": "npm run build && node scripts/verify-practice.mjs --expression"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
@@ -21,6 +22,7 @@
     "vite": "^8.3.4"
   },
   "dependencies": {
-    "@tonejs/midi": "^2.0.28"
+    "@tonejs/midi": "^2.0.28",
+    "midi-file": "^1.2.4"
   }
 }

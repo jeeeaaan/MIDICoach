@@ -4,6 +4,7 @@ import pkg from "@tonejs/midi";
 import { MidiParseError, parseMidi } from "../src/midiFile";
 import { computeRange, layoutKeys } from "../src/keyboardLayout";
 import { noteName } from "../src/noteNames";
+import { writeMidi } from "midi-file";
 
 const { Midi } = pkg as unknown as typeof import("@tonejs/midi");
 
@@ -54,6 +55,53 @@ describe("parseMidi", () => {
 
   it("rechaza datos que no son MIDI con un mensaje comprensible", () => {
     assert.throws(() => parseMidi(new Uint8Array([1, 2, 3, 4])), MidiParseError);
+  });
+
+  it("CC64 en una pista aparte sostiene solo su canal y no modifica la duración visual", () => {
+    const m = new Midi();
+    m.header.setTempo(120);
+    const pedal = m.addTrack();
+    pedal.channel = 4;
+    pedal.addCC({ number: 64, time: 0.25, value: 1 });
+    pedal.addCC({ number: 64, time: 0.75, value: 1 });
+    pedal.addCC({ number: 64, time: 2, value: 0 });
+    for (const channel of [4, 0, 9]) {
+      const track = m.addTrack();
+      track.channel = channel;
+      track.addNote({ midi: 60, time: 0, duration: 0.5 });
+      track.addNote({ midi: 60, time: 1, duration: 0.25 });
+    }
+    const song = parseMidi(m.toArray());
+    assert.equal(song.durationSec, 2);
+    assert.deepEqual(song.tracks[0].notes.map(n => [n.duration, n.soundingDuration]), [[0.5, 2], [0.25, 1]]);
+    assert.ok(song.tracks[1].notes.every(n => n.soundingDuration === undefined));
+    assert.ok(song.percussion[0].notes.every(n => n.soundingDuration === undefined));
+  });
+
+  it("respeta el cambio de tempo, el umbral, una tecla aún pulsada y el final sin pedal arriba", () => {
+    const bytes = writeMidi({
+      header: { format: 0, ticksPerBeat: 480, numTracks: 1 },
+      tracks: [[
+        { deltaTime: 0, type: "noteOn", channel: 1, noteNumber: 60, velocity: 80 },
+        { deltaTime: 0, type: "noteOn", channel: 1, noteNumber: 64, velocity: 80 },
+        { deltaTime: 0, type: "controller", channel: 1, controllerType: 64, value: 64 },
+        { deltaTime: 240, type: "noteOff", channel: 1, noteNumber: 60, velocity: 0 },
+        { deltaTime: 240, type: "setTempo", meta: true, microsecondsPerBeat: 1000000 },
+        { deltaTime: 480, type: "controller", channel: 1, controllerType: 64, value: 63 },
+        { deltaTime: 240, type: "noteOff", channel: 1, noteNumber: 64, velocity: 0 },
+        { deltaTime: 0, type: "noteOn", channel: 1, noteNumber: 65, velocity: 80 },
+        { deltaTime: 120, type: "controller", channel: 1, controllerType: 64, value: 127 },
+        { deltaTime: 120, type: "noteOff", channel: 1, noteNumber: 65, velocity: 0 },
+        { deltaTime: 480, type: "endOfTrack", meta: true },
+      ]],
+    });
+    const song = parseMidi(Uint8Array.from(bytes).buffer);
+    const notes = song.tracks[0].notes;
+    assert.equal(notes.find(n => n.midi === 60)?.soundingDuration, 1.5);
+    assert.equal(notes.find(n => n.midi === 64)?.duration, 2);
+    assert.equal(notes.find(n => n.midi === 64)?.soundingDuration, undefined);
+    assert.equal(notes.find(n => n.midi === 65)?.soundingDuration, 1.5);
+    assert.equal(song.durationSec, 3.5);
   });
 
   it("rechaza un MIDI sin notas practicables", () => {

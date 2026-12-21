@@ -19,6 +19,7 @@ const PRECACHE = __PRECACHE__;
 const APP_CACHE_PREFIX = "mipiano-app-";
 const APP_CACHE = APP_CACHE_PREFIX + VERSION;
 const SAMPLES_CACHE = "mipiano-samples-v1";
+const EXPRESSIVE_CACHE = "mipiano-expressive-v1";
 const SAMPLES_PATH = "samples/salamander/";
 const NAVIGATION_TIMEOUT_MS = 4000;
 
@@ -64,7 +65,10 @@ self.addEventListener("fetch", (event) => {
   if (req.mode === "navigate") {
     event.respondWith(navigate(req));
   } else if (url.href.startsWith(scopeUrl(SAMPLES_PATH))) {
-    event.respondWith(cacheFirst(SAMPLES_CACHE, req));
+    // El gestor de descargas valida el tamaño y escribe por sí mismo en Cache Storage.
+    if (req.headers?.get("X-MIDICoach-Sample")) return;
+    const expressive = url.href.startsWith(scopeUrl(SAMPLES_PATH + "expressive-v1/"));
+    event.respondWith(cacheFirst(expressive ? EXPRESSIVE_CACHE : SAMPLES_CACHE, req));
   } else if (precacheUrls().has(url.origin + url.pathname)) {
     event.respondWith(cacheFirst(APP_CACHE, req));
   }
@@ -82,15 +86,15 @@ async function navigate(req) {
 }
 
 async function cacheFirst(cacheName, req) {
-  const cache = await caches.open(cacheName);
+  const cache = await caches.open(cacheName).catch(() => null);
   // El precaché usa la URL sin cabeceras. Los módulos y estilos con crossorigin
   // pueden añadir Origin y fallar con Vary: Origin en el primer arranque sin red.
   const key = cacheName === APP_CACHE ? req.url : req;
-  const hit = await cache.match(key, { ignoreSearch: true });
+  const hit = await cache?.match(key, { ignoreSearch: true }).catch(() => null);
   if (hit) return hit;
   const res = await fetch(req);
   // Solo respuestas completas: una 206 (parcial) dejaría un archivo cortado en la caché.
-  if (res.ok && res.status === 200) await cache.put(key, res.clone());
+  if (res.ok && res.status === 200) await cache?.put(key, res.clone()).catch(() => {});
   return res;
 }
 

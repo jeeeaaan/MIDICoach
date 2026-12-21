@@ -305,6 +305,16 @@ describe("service worker: peticiones", () => {
     await assert.rejects(sw.request("https://app.test/samples/salamander/A0.mp3")!, "una muestra no guardada falla sin red");
   });
 
+  it("mantiene ambos bancos al activar una actualización en una subcarpeta", async () => {
+    const sw = loadSw({ scope: "https://app.test/piano/" });
+    const root = sw.scope + "samples/salamander/";
+    await sw.request(root + "C4.mp3");
+    await sw.request(root + "expressive-v1/C4v6.mp3");
+    await sw.lifecycle("activate");
+    assert.deepEqual([...sw.caches.store.get("mipiano-samples-v1")!.keys()], [root + "C4.mp3"]);
+    assert.deepEqual([...sw.caches.store.get("mipiano-expressive-v1")!.keys()], [root + "expressive-v1/C4v6.mp3"]);
+  });
+
   it("no guarda respuestas parciales (206) ni errores en la cach\u00e9 de muestras", async () => {
     const status = new Map([["A0", 206], ["A1", 404], ["A2", 200]]);
     const sw = loadSw({ network: async (u) => res(status.get(u.split("/").pop()!.replace(".mp3", "")) ?? 200) });

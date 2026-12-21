@@ -2,14 +2,18 @@ import { msg } from "../i18n";
 import type { EngineState } from "../motor";
 import { BackingScheduler } from "./backing";
 import type { PlayableNote } from "./backing";
-import { PianoSampler } from "./pianoSampler";
-import type { PianoState } from "./pianoSampler";
-import { GmSynth } from "./synth";
+import { PianoSampler, SCREEN_VELOCITY } from "./pianoSampler";
+import type { PianoBank, PianoNote, PianoState, SamplerOptions } from "./pianoSampler";
+import { GmSynth, isSampledPiano } from "./synth";
 import { ClickOutput, Metronome, type ClickTrack } from "./metronome";
 
 export interface SongAudioOptions {
   /** Carpeta de las muestras de piano. Sin ella solo suena el sintetizador. */
   pianoBaseUrl?: string;
+  pianoBank?: PianoBank;
+  read?: SamplerOptions["read"];
+  cached?: SamplerOptions["cached"];
+  onMemory?: SamplerOptions["onMemory"];
   /** Inyectable para pruebas. */
   fetchFn?: (url: string) => Promise<Response>;
   /** Avisa de la carga del piano de muestras (para mostrarlo en la interfaz). */
@@ -40,10 +44,18 @@ export class SongAudio {
   /** Instrumentos que se usarán en la práctica (acompañamiento y pistas del usuario). */
   private userPrograms = new Set<number>();
   private sampler: PianoSampler | null = null;
+  private pianoNotes: PianoNote[] = [{ midi: 60, time: 0, live: true }];
+  private previewTimer?: ReturnType<typeof setTimeout>;
+  private previewActive = false;
+  private readonly pedals = new Set<number>();
+  private position = 0;
+  private preparedAt = -Infinity;
+  private bank: PianoBank;
   private readonly options: SongAudioOptions;
 
   constructor(options: SongAudioOptions = {}) {
     this.options = options;
+    this.bank = options.pianoBank ?? "light";
   }
 
   /** Estado del piano de muestras ("idle" si no está configurado o aún no se activó el audio). */
@@ -64,20 +76,28 @@ export class SongAudio {
     return this.ctx ??= new AudioContext({ latencyHint: "interactive" });
   }
 
-  /** Debe llamarse desde un gesto del usuario (clic): los navegadores bloquean el audio sin él. */
-  async enable(): Promise<void> {
-    const ctx = this.context();
+  private instrument(ctx: AudioContext): GmSynth {
     if (!this.synth) {
       this.synth = new GmSynth(ctx, this.volume);
       const { pianoBaseUrl, fetchFn, onPianoState } = this.options;
       if (pianoBaseUrl) {
-        this.sampler = new PianoSampler(ctx, { baseUrl: pianoBaseUrl, fetchFn, onState: onPianoState });
+        this.sampler = new PianoSampler(ctx, {
+          baseUrl: pianoBaseUrl, bank: this.bank, fetchFn, onState: onPianoState,
+          read: this.options.read, cached: this.options.cached, onMemory: this.options.onMemory,
+        });
         this.synth.setPiano(this.sampler);
       }
     }
+    return this.synth;
+  }
+
+  /** Debe llamarse desde un gesto del usuario (clic): los navegadores bloquean el audio sin él. */
+  async enable(): Promise<void> {
+    const ctx = this.context();
+    this.instrument(ctx);
     // La carga no bloquea: hasta que termina, el piano suena con el sintetizador.
     // Es idempotente, y tras un error se reintenta al volver a activar el audio.
-    void this.sampler?.load();
+    this.preparePiano(true);
     const seq = ++this.seq;
     await ctx.resume();
     // Si se desactivó (o se volvió a activar) mientras esperaba, esta llamada ya no vale.
@@ -96,7 +116,9 @@ export class SongAudio {
   disable(): void {
     this.seq++;
     this.on = false;
+    this.stopPreview();
     this.synth?.stopAll();
+    this.pedals.clear();
     this.scheduler = null;
     this.suspendIfUnused();
   }
@@ -106,7 +128,7 @@ export class SongAudio {
     // termina el fundido de stopAll (suspender antes dejaría las voces sonando al reanudar).
     const ctx = this.ctx;
     setTimeout(() => {
-      if (!this.on && !this.clickOn && ctx && ctx.state === "running") void ctx.suspend().catch(() => undefined);
+      if (!this.on && !this.clickOn && !this.previewActive && ctx && ctx.state === "running") void ctx.suspend().catch(() => undefined);
     }, SUSPEND_DELAY_MS);
   }
 
@@ -145,27 +167,107 @@ export class SongAudio {
   }
 
   /** Acompañamiento de la canción actual (cambia al elegir otra pista o cargar otro archivo). */
-  setBacking(notes: PlayableNote[]): void {
+  setBacking(notes: PlayableNote[], practiced: PianoNote[] = [], time = 0): void {
     this.backing = notes;
+    this.position = time;
+    const live = practiced.map(({ midi, time }) => ({ midi, time, live: true }));
+    this.pianoNotes = [...notes.filter(n => !n.percussion && isSampledPiano(n.program)), ...live]
+      .sort((a, b) => a.time - b.time);
+    if (this.on) this.preparePiano(true);
     this.synth?.stopAll();
     this.rebuild();
     this.preload();
   }
 
   tick(state: EngineState, time: number, ceiling: number | null, rate = 1, counting = false): void {
+    // Puede no haber ninguna pista de acompañamiento que silencie el scheduler.
+    if (state === "paused" || state === "idle") this.synth?.stopKeys();
+    this.position = time;
+    if (this.on && (time < this.preparedAt || time >= this.preparedAt + 0.25)) this.preparePiano();
     this.scheduler?.tick(counting ? "idle" : state, time, ceiling, rate);
     this.metronome?.tick(state, time, ceiling, rate);
   }
 
   seek(time: number): void {
+    this.synth?.stopAll();
+    this.position = time;
+    if (this.on) this.preparePiano();
     this.scheduler?.seek(time);
     this.metronome?.seek(time);
   }
 
-  /** Suena de inmediato una nota que el usuario tocó correctamente. */
-  playUser(note: PlayableNote): void {
+  setPianoBank(bank: PianoBank) {
+    this.bank = bank;
+    if (this.on || this.previewActive || this.sampler?.state === "loading") this.preparePiano(true);
+  }
+
+  private preparePiano(retry = false) {
+    this.preparedAt = this.position;
+    void this.sampler?.prepare(this.bank, this.pianoNotes, this.position, retry);
+  }
+
+  /** La bienvenida comparte banco, volumen y contexto sin activar la canción. */
+  preview(midi: number, midiVelocity?: number, channel?: number): void {
+    const ctx = this.context();
+    const synth = this.instrument(ctx);
+    if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+    const velocity = midiVelocity ?? SCREEN_VELOCITY;
+    // En la bienvenida no hay partitura. Anticipar también las teclas cercanas.
+    this.pianoNotes = [0, -3, 3, -6, 6].map(offset => ({
+      midi: midi + offset, time: 0, velocity, live: midiVelocity !== undefined,
+    }));
+    this.position = 0;
+    this.preparePiano();
+    const note = { midi, time: 0, duration: 0.45, velocity, program: 0, percussion: false };
+    this.previewActive = true;
+    clearTimeout(this.previewTimer);
+    if (channel !== undefined) synth.playKey(note, channel);
+    else {
+      synth.playNote(ctx.currentTime, note);
+      this.previewTimer = setTimeout(() => this.stopPreview(), 1000);
+    }
+  }
+
+  stopPreview(): void {
+    if (!this.previewActive) return;
+    this.previewActive = false;
+    clearTimeout(this.previewTimer);
+    this.previewTimer = undefined;
+    this.synth?.stopAll();
+    this.suspendIfUnused();
+  }
+
+  /** Las teclas con canal esperan la liberación física. Los avisos conservan su duración. */
+  playUser(note: PlayableNote, channel?: number): void {
     if (!this.on || !this.synth || !this.ctx) return;
-    this.synth.playNote(this.ctx.currentTime, note);
+    if (channel === undefined) this.synth.playNote(this.ctx.currentTime, note);
+    else this.synth.playKey(note, channel);
+  }
+
+  releaseKey(channel: number, midi: number): void {
+    this.synth?.releaseKey(channel, midi, this.pedals.has(channel));
+    this.finishPreviewIfQuiet();
+  }
+
+  setSustain(channel: number, down: boolean): void {
+    if (down) this.pedals.add(channel);
+    else {
+      this.pedals.delete(channel);
+      this.synth?.releasePedal(channel);
+      this.finishPreviewIfQuiet();
+    }
+  }
+
+  private finishPreviewIfQuiet() {
+    if (!this.previewActive || this.synth?.hasHeldVoices) return;
+    clearTimeout(this.previewTimer);
+    this.previewTimer = setTimeout(() => this.stopPreview(), 350);
+  }
+
+  disconnectInput(): void {
+    this.pedals.clear();
+    this.synth?.stopKeys();
+    this.finishPreviewIfQuiet();
   }
 
   /** Calienta el sintetizador con todos los instrumentos de la canción (no repite lo ya calentado). */
@@ -188,7 +290,7 @@ export class SongAudio {
     }
     this.scheduler = new BackingScheduler(this.backing, {
       play: (note, delay) => synth.playNote(ctx.currentTime + delay, note),
-      stopAll: () => synth.stopAll(),
+      stopAll: () => synth.stopScheduled(),
     });
   }
 }

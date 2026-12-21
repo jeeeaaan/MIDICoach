@@ -5,7 +5,9 @@ import { MicInput } from "./audio/micInput";
 import { MIC_LOW, MIC_HIGH } from "./audio/pitch";
 import { micNotice, type MicDisplayState, type MicNotice } from "./micNotice";
 import { SongAudio } from "./audio/songAudio";
-import { GmSynth } from "./audio/synth";
+import { isSampledPiano } from "./audio/synth";
+import { bankOf, SCREEN_VELOCITY } from "./audio/pianoSampler";
+import { bindPianoSettings, initialPiano, pianoFiles } from "./pianoSettings";
 import { fingeringGroups, generateTrackFingering, refreshTrackFingerings } from "./automaticFingering";
 import { demoSong, microphoneExercise } from "./demo";
 import { previewRepetitions } from "./fingeringRepetitions";
@@ -174,11 +176,18 @@ const practiceSection = new PracticeSection(
   $<HTMLSelectElement>("practiceEnd"),
   rebuildEngine,
 );
+const pianoBaseUrl = `${import.meta.env.BASE_URL}samples/salamander/`;
+const files = pianoFiles(pianoBaseUrl);
+const pianoBank = initialPiano();
 const audio = new SongAudio({
-  // Piano de muestras (Salamander Grand Piano, CC BY 3.0), servido desde public/ y por tanto local.
-  pianoBaseUrl: `${import.meta.env.BASE_URL}samples/salamander/`,
+  pianoBaseUrl, pianoBank,
+  read: file => files.read(file),
+  cached: file => files.info[bankOf(file)].saved.has(file.path),
+  onMemory: bytes => pianoSettings.memoryChanged(bytes),
   onPianoState: (state, message) => say(message, state === "ready" ? "ok" : "info"),
 });
+const pianoSettings = bindPianoSettings(files, audio, pianoBank);
+void pianoSettings.refresh();
 /** Hay un teclado MIDI físico conectado (necesario para el audio durante la práctica). */
 let physicalConnected = false;
 const programByTrack = new Map<number, number>();
@@ -200,7 +209,7 @@ const resumePrompt = $("resumePrompt");
 let storageWarning = false;
 let checkpoint: (() => void) | null = null;
 let progress: ProgressTracker | null = null;
-let noteSource: PracticeInput = "midi";
+let activePress: { source: PracticeInput; velocity: number; channel?: number } | null = null;
 let fingeringKey = "";
 let songFingering: SongFingering = readSongFingering(null, null, false);
 let fingerings = visibleFingering(songFingering);
@@ -260,7 +269,7 @@ function restoreFingering(songKey: string) {
 function loadSong(next: ParsedSong, songKey: string, file?: { data: ArrayBuffer; fileName: string }): void {
   currentSongId = songKey;
   currentMidi = file ? { ...file, id: songKey, name: next.name, notes: next.totalNotes, savedAt: 0 } : null;
-  stopFreePiano();
+  audio.stopPreview();
   if (!song) {
     $("songHeading").append($("songActions"));
     $("welcome").hidden = true;
@@ -328,11 +337,11 @@ $("startFresh").addEventListener("click", () => {
 
 // ---------- Audio de la canción ----------
 
-function playable(n: NoteEvent, program: number, percussion: boolean, maxDuration = Infinity): PlayableNote {
+function playable(n: NoteEvent, program: number, percussion: boolean): PlayableNote {
   return {
     midi: n.midi,
     time: n.time,
-    duration: Math.min(n.duration, maxDuration),
+    duration: percussion ? n.duration : n.soundingDuration ?? n.duration,
     velocity: n.velocity ?? 0.8,
     program,
     percussion,
@@ -371,7 +380,7 @@ function updateAudioControls(): void {
     msg("Sigue el pulso del MIDI aunque el audio de la canción esté apagado.");
   const available =
     SongAudio.supported() && (mode === "listen" || ((physicalConnected || inRhythm()) && inputMode === "midi"));
-  if (!available && audio.enabled) audio.disable();
+  if (!available && (audio.enabled || els.audio.checked)) audio.disable();
   els.audio.disabled = !available;
   if (!available) els.audio.checked = false;
   els.volume.disabled = !els.audio.checked;
@@ -669,12 +678,13 @@ function buildSession(point?: ResumePoint): void {
     next = practice;
     audio.setUserPrograms([...selectedTracks].map((i) => programByTrack.get(i) ?? 0));
     const backing = buildBacking(sessionOmitted);
-    audio.setBacking(section ? backing.filter(inSection) : backing);
+    const pianoNotes = sessionNotes.filter(n => isSampledPiano(programByTrack.get(n.track ?? -1) ?? 0));
+    audio.setBacking(section ? backing.filter(inSection) : backing, pianoNotes, practice.getSnapshot().time);
     unsubscribe = practice.subscribe((ev) => {
       if (ev.type === "stateChange" && ev.state === "paused") syncAudio(practice.getSnapshot());
       if (ev.type === "stateChange" || ev.type === "loopRestarted") tracker.sync(practice.getSnapshot(), practiceRate);
-      if (ev.type === "noteMatched" || ev.type === "wrongNote") {
-        tracker.recordInput(noteSource, inputMode === "mic" ? Number(els.micTolerance.value) : null);
+      if (activePress && (ev.type === "noteMatched" || ev.type === "wrongNote")) {
+        tracker.recordInput(activePress.source, inputMode === "mic" ? Number(els.micTolerance.value) : null);
       }
       practiceReport.record(ev);
       if (ev.type === "groupCompleted" && ev.timing) {
@@ -694,12 +704,12 @@ function buildSession(point?: ResumePoint): void {
         if (ev.state === "paused") showPracticeReport(practice, "repeat", tracker.snapshot());
         else els.practiceReport.hidden = true;
       }
-      if (ev.type === "noteMatched") {
-        // La tecla acertada suena con el instrumento de su pista (máx. 3 s).
+      if (ev.type === "noteMatched" && activePress && inputMode !== "mic") {
+        // Las voces de todas las pistas que coinciden se sueltan con la misma tecla.
         for (const n of ev.group.notes) {
           if (n.midi === ev.midi) {
             const note = playable(n, programByTrack.get(n.track ?? -1) ?? 0, false);
-            audio.playUser({ ...note, duration: Math.min(note.duration / practiceRate, 3) });
+            audio.playUser({ ...note, velocity: activePress.velocity }, activePress.channel);
           }
         }
       } else if (ev.type === "wrongNote") wrongUntil.set(ev.midi, performance.now() + 350);
@@ -808,7 +818,7 @@ async function openFile(file: File): Promise<boolean> {
 
 setupLibrary(() => {
   setSettingsOpen(false);
-  stopFreePiano();
+  audio.stopPreview();
   engine?.pause();
 }, () => currentMidi, openFile, (fingers, points) => {
   if (!song) return;
@@ -1131,9 +1141,26 @@ els.generateFingering.addEventListener("click", () => {
 
 // ---------- Piano (RF-03) ----------
 
+// noteOn emite los aciertos de forma síncrona. La intensidad solo acompaña
+// esa pulsación y no se escribe en las notas del archivo ni en el evaluador.
+function practicePress(practice: PracticeEngine, midi: number, source: PracticeInput, timestamp: number, velocity = SCREEN_VELOCITY, channel?: number) {
+  activePress = { source, velocity, channel };
+  try {
+    practice.noteOn(midi, timestamp);
+  } finally {
+    activePress = null;
+  }
+}
+
 /** Teclas del piano MIDI o del teclado en pantalla. En modo micrófono no avanzan la práctica. */
 let lastKey: number | null = null;
-function noteOn(midi: number, source: "midi" | "screen", timestamp?: number): void {
+const heldKeys = new Map<number, Set<number>>();
+function noteOn(midi: number, source: "midi" | "screen", timestamp: number, channel: number, velocity = SCREEN_VELOCITY): void {
+  if (document.hidden || helpOpen) return;
+  const channels = heldKeys.get(midi) ?? new Set<number>();
+  if (channels.has(channel)) audio.releaseKey(channel, midi);
+  channels.add(channel);
+  heldKeys.set(midi, channels);
   pressed.add(midi);
   lastKey = midi;
   els.lastKey.textContent = msg("Tecla: {0} ({1})", noteName(midi), midi);
@@ -1141,9 +1168,11 @@ function noteOn(midi: number, source: "midi" | "screen", timestamp?: number): vo
     calibrationKey(midi);
     return;
   }
-  if (mode === "practice" && inputMode === "midi" && engine instanceof PracticeEngine) {
-    noteSource = source;
-    engine.noteOn(midi, inRhythm() ? timestamp : performance.now());
+  if (inputMode === "mic") return;
+  if (!song && SongAudio.supported() && (source === "screen" || audio.enabled)) {
+    audio.preview(midi, source === "midi" ? velocity : undefined, channel);
+  } else if (mode === "practice" && engine instanceof PracticeEngine) {
+    practicePress(engine, midi, source, inRhythm() ? timestamp : performance.now(), velocity, channel);
   }
 }
 
@@ -1256,8 +1285,7 @@ function playMicNotes(midis: readonly number[]): void {
     if (engine.acceptingGroup() !== group) break;
     pressed.add(midi);
     window.setTimeout(() => pressed.delete(midi), 250);
-    noteSource = els.micSequential.checked ? "micSequential" : "mic";
-    engine.noteOn(midi, now);
+    practicePress(engine, midi, els.micSequential.checked ? "micSequential" : "mic", now);
   }
 }
 
@@ -1342,7 +1370,7 @@ function setInputMode(next: InputMode): void {
   if (next === inputMode) return;
   inputMode = next;
   updateModeControls();
-  stopFreePiano();
+  audio.stopPreview();
   micLost = null;
   deviceQuery++;
   updateMicRange();
@@ -1403,14 +1431,21 @@ els.micTolerance.addEventListener("change", () => mic.setToleranceCents(Number(e
 // Libera el micrófono al cerrar o recargar la página.
 window.addEventListener("pagehide", () => mic.stop());
 
-function noteOff(midi: number): void {
-  pressed.delete(midi);
+function noteOff(midi: number, channel: number): void {
+  audio.releaseKey(channel, midi);
+  const channels = heldKeys.get(midi);
+  channels?.delete(channel);
+  if (!channels?.size) {
+    heldKeys.delete(midi);
+    pressed.delete(midi);
+  }
 }
 
 let lastSelectedDevice: string | null = null;
 const midiInput = new MidiInput({
-  onNoteOn: (midi, _velocity, timestamp) => noteOn(midi, "midi", timestamp),
-  onNoteOff: (midi) => noteOff(midi),
+  onNoteOn: (midi, velocity, timestamp, channel) => noteOn(midi, "midi", timestamp, channel, velocity / 127),
+  onNoteOff: noteOff,
+  onSustain: (channel, down) => audio.setSustain(channel, down),
   onStatus: (text, kind) => {
     say(text, kind);
     els.connect.textContent = kind === "ok" ? msg("Piano conectado") : msg("Conectar piano");
@@ -1419,6 +1454,8 @@ const midiInput = new MidiInput({
     // Al cambiar o perder el piano no llegarán sus Note Off: se sueltan las teclas marcadas.
     if (selectedId !== lastSelectedDevice) {
       lastSelectedDevice = selectedId;
+      audio.disconnectInput();
+      heldKeys.clear();
       pressed.clear();
     }
     els.devices.replaceChildren();
@@ -1450,24 +1487,6 @@ els.connect.addEventListener("click", () => void midiInput.connect());
 els.devices.addEventListener("change", () => midiInput.select(els.devices.value || null));
 
 // Teclado en pantalla: sirve para probar sin piano y en pantallas táctiles.
-let freePiano: { ctx: AudioContext; synth: GmSynth } | null = null;
-function stopFreePiano(): void {
-  if (!freePiano) return;
-  void freePiano.ctx.close().catch(() => {});
-  freePiano = null;
-}
-
-function soundFreeKey(midi: number): void {
-  if (song || calibration || inputMode === "mic" || !SongAudio.supported()) return;
-  if (!freePiano) {
-    const ctx = new AudioContext({ latencyHint: "interactive" });
-    freePiano = { ctx, synth: new GmSynth(ctx) };
-  }
-  const { ctx, synth } = freePiano;
-  if (ctx.state === "suspended") void ctx.resume().catch(() => {});
-  synth.playNote(ctx.currentTime, { midi, time: 0, duration: 0.45, velocity: 0.75, program: 0, percussion: false });
-}
-
 const activePointers = new Map<number, number>();
 els.canvas.addEventListener("pointerdown", (e) => {
   if (editingNote && !calibration) {
@@ -1485,17 +1504,18 @@ els.canvas.addEventListener("pointerdown", (e) => {
   }
   els.canvas.setPointerCapture(e.pointerId);
   activePointers.set(e.pointerId, midi);
-  soundFreeKey(midi);
-  noteOn(midi, "screen", e.timeStamp);
+  // Los punteros tienen canales propios fuera de los 16 canales MIDI.
+  noteOn(midi, "screen", e.timeStamp, 16 + e.pointerId);
 });
 const releasePointer = (e: PointerEvent) => {
   const midi = activePointers.get(e.pointerId);
   if (midi === undefined) return;
   activePointers.delete(e.pointerId);
-  noteOff(midi);
+  noteOff(midi, 16 + e.pointerId);
 };
 els.canvas.addEventListener("pointerup", releasePointer);
 els.canvas.addEventListener("pointercancel", releasePointer);
+els.canvas.addEventListener("lostpointercapture", releasePointer);
 
 // ---------- Controles (RF-07) ----------
 
@@ -1565,7 +1585,10 @@ window.addEventListener("keydown", (e) => {
 function setSettingsOpen(open: boolean): void {
   els.settings.hidden = !open;
   els.settingsBtn.setAttribute("aria-expanded", String(open));
-  if (open) $("closeSettings").focus();
+  if (open) {
+    $("closeSettings").focus();
+    void pianoSettings.refresh();
+  }
 }
 els.settingsBtn.addEventListener("click", () => setSettingsOpen(Boolean(els.settings.hidden)));
 $("closeSettings").addEventListener("click", () => {
@@ -1599,6 +1622,8 @@ function syncView(): void {
   const returning = helpOpen && !wantHelp;
   if (wantHelp && !helpOpen) {
     fullscreen.leave();
+    audio.stopPreview();
+    audio.disconnectInput();
     setSettingsOpen(false);
     if (!mic.calibrating) openMicSettings(false);
     if (calibration) {
@@ -1640,7 +1665,12 @@ syncView();
 
 // Al ocultar la pestaña se pausa para no perder el compás.
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) stopFreePiano();
+  if (document.hidden) {
+    audio.stopPreview();
+    audio.disconnectInput();
+    heldKeys.clear();
+    pressed.clear();
+  }
   if (document.hidden && engine) {
     const s = engine.getSnapshot().state;
     if (s === "running" || s === "waiting") engine.pause();
@@ -1905,6 +1935,7 @@ function refreshEditor(current: ParsedSong) {
 language.addEventListener("change", () => {
   const saved = setLanguage(language.value === "en" ? "en" : "es", true);
   renderPage();
+  pianoSettings.render();
   renderKeysSelect();
   renderSongInfo();
   renderTracks();

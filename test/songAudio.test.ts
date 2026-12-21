@@ -8,6 +8,9 @@ import type { PlayableNote } from "../src/audio/backing";
 
 const stats = { contexts: 0, oscillators: 0, sources: 0, stops: 0, suspends: 0, resumes: 0, gains: 0, samples: 0, rates: [] as number[] };
 
+const playedSamples: string[] = [];
+const stopTimes: number[] = [];
+
 function param() {
   return {
     value: 0,
@@ -28,10 +31,12 @@ function node(kind: string): unknown {
       if (kind === "osc" || kind === "buf") stats.sources++;
       if (kind === "buf" && (own.buffer as { isSample?: boolean } | undefined)?.isSample) {
         stats.samples++;
+        playedSamples.push((own.buffer as { path: string }).path);
         stats.rates.push((own.playbackRate as { value: number }).value);
       }
     },
-    stop() {
+    stop(when: number) {
+      stopTimes.push(when);
       stats.stops++;
     },
   };
@@ -76,8 +81,8 @@ class FakeAudioContext {
     if (resumeGate) await resumeGate;
     this.state = "running";
   }
-  async decodeAudioData() {
-    return { isSample: true, duration: 2 };
+  async decodeAudioData(data: ArrayBuffer) {
+    return { isSample: true, duration: 2, path: new TextDecoder().decode(data) };
   }
   async suspend() {
     stats.suspends++;
@@ -265,12 +270,203 @@ describe("SongAudio: piano de muestras", () => {
     return { a, states, fetches: () => fetches };
   }
 
+  it("Escuchar y el acompañamiento conservan la intensidad MIDI al programar cada nota", async () => {
+    const audio = new SongAudio({
+      pianoBaseUrl: "/samples/", pianoBank: "expressive",
+      fetchFn: async url => new Response(url),
+    });
+    audio.setBacking([20, 50, 85, 120].map((v, index) => ({ ...piano(index), velocity: v / 127 })));
+    await audio.enable();
+    await flush();
+    assert.equal(audio.pianoState, "ready");
+    for (const ceiling of [null, 4]) {
+      playedSamples.length = 0;
+      audio.seek(0);
+      for (let i = 0; i < 4; i++) audio.tick("running", i, ceiling, 0.75);
+      assert.deepEqual(playedSamples, [1, 6, 11, 15].map(layer => `/samples/expressive-v1/C4v${layer}.mp3`));
+    }
+    audio.disable();
+  });
+
+  it("la bienvenida comparte el banco seleccionado y el contexto sin activar el acompañamiento", async () => {
+    const a = new SongAudio({ pianoBaseUrl: "/samples/", fetchFn: async url => new Response(url) });
+    a.preview(60);
+    assert.ok(stats.oscillators > 0, "la primera pulsación no espera a la red");
+    await flush();
+    playedSamples.length = 0;
+    a.preview(60);
+    a.setPianoBank("expressive");
+    await flush();
+    a.preview(60);
+    assert.equal(a.enabled, false);
+    assert.deepEqual(playedSamples, ["/samples/C4.mp3", "/samples/expressive-v1/C4v11.mp3"]);
+    a.stopPreview();
+    const before = stats.sources;
+    a.playUser(piano(0));
+    assert.equal(stats.sources, before);
+    await a.enable();
+    assert.equal(stats.contexts, 1);
+    a.disable();
+  });
+
+  it("una nota adaptada admite las cuatro intensidades sin modificar el archivo ni consultar la red al tocar", async () => {
+    let downloads = 0;
+    const a = new SongAudio({
+      pianoBaseUrl: "/samples/", pianoBank: "expressive",
+      fetchFn: async url => { downloads++; return new Response(url); },
+    });
+    const adapted = Object.freeze({ ...piano(0), midi: 36, originalMidi: 24, velocity: 0.5 });
+    a.setBacking([], [adapted]);
+    await a.enable();
+    await flush();
+    playedSamples.length = 0;
+    for (const v of [1, 50, 85, 127]) a.playUser({ ...adapted, velocity: v / 127 });
+    assert.deepEqual(playedSamples, [1, 6, 11, 15].map(layer => `/samples/expressive-v1/C2v${layer}.mp3`));
+    assert.equal(downloads, 4);
+    assert.equal(adapted.velocity, 0.5);
+    a.disable();
+  });
+
+  it("alternar bancos no corta voces ni reinicia o duplica el acompañamiento", async () => {
+    const a = new SongAudio({
+      pianoBaseUrl: "/samples/",
+      fetchFn: async url => new Response(url),
+    });
+    a.setBacking([piano(0), piano(1), piano(2)]);
+    await a.enable();
+    await flush();
+    playedSamples.length = 0;
+    a.tick("running", 0, null);
+    const stops = stats.stops;
+    a.setPianoBank("expressive");
+    await flush();
+    a.tick("running", 0.01, null);
+    assert.equal(stats.stops, stops);
+    a.tick("running", 1, null);
+    a.setPianoBank("light");
+    a.tick("running", 2, null);
+    assert.deepEqual(playedSamples, ["/samples/C4.mp3", "/samples/expressive-v1/C4v11.mp3", "/samples/C4.mp3"]);
+    assert.equal(stats.contexts, 1);
+    a.disable();
+  });
+
   it("sin pianoBaseUrl no se descarga nada y el piano usa el sintetizador", async () => {
     const a = new SongAudio();
     await a.enable();
     a.playUser(piano(0));
     assert.equal(a.pianoState, "idle");
     assert.equal(stats.samples, 0);
+  });
+
+  it("soltar dos veces, cambiar de canal y volver a pisar el pedal no relanza la caída", async () => {
+    const { a } = make();
+    await a.enable();
+    await flush();
+    const count = stats.stops;
+    a.setSustain(0, true);
+    a.playUser(piano(0), 0);
+    a.playUser(piano(0), 3);
+    a.releaseKey(0, 60);
+    a.releaseKey(3, 60);
+    assert.equal(stats.stops, count + 1);
+    a.playUser(piano(0), 0);
+    a.setSustain(0, false);
+    a.setSustain(0, true);
+    a.setSustain(0, false);
+    assert.equal(stats.stops, count + 2);
+    a.releaseKey(0, 60);
+    a.releaseKey(0, 60);
+    assert.equal(stats.stops, count + 3);
+    a.disable();
+  });
+
+  it("el sintetizador de respaldo espera el Note Off, incluso sin acompañamiento", async () => {
+    const audio = new SongAudio();
+    await audio.enable();
+    audio.playUser(piano(0), 0);
+    const count = stats.sources;
+    assert.ok(count > 0);
+    assert.equal(stats.stops, 0);
+    audio.setSustain(0, true);
+    audio.releaseKey(0, 60);
+    audio.tick("waiting", 4, 4);
+    assert.equal(stats.stops, 0);
+    audio.tick("paused", 4, null);
+    assert.equal(stats.stops, count);
+    audio.setSustain(0, false);
+    assert.equal(stats.stops, count);
+    audio.disable();
+  });
+
+  it("pausar cancela un ataque pendiente antes de que empiece a sonar", async () => {
+    const { a } = make();
+    a.setBacking([piano(0.05)]);
+    await a.enable();
+    await flush();
+    a.seek(0);
+    stopTimes.length = 0;
+    a.tick("running", 0, null);
+    a.tick("paused", 0, null);
+    assert.equal(stopTimes.length, 2);
+    assert.ok(stopTimes[0] > 0.05);
+    assert.equal(stopTimes[1], 0);
+    a.disable();
+  });
+
+  it("al repetir A–B corta el pedal anterior y vuelve a programar la duración a la velocidad elegida", async () => {
+    const { a } = make();
+    a.setBacking([{ ...piano(1), duration: 0.8 }]);
+    await a.enable();
+    await flush();
+    a.seek(1); // El contexto simulado no emite «ended» para las voces de precalentamiento.
+    stopTimes.length = 0;
+    a.tick("running", 1, 1, 0.5);
+    const first = stopTimes[0];
+    assert.ok(Math.abs(first - 1.9) < 1e-6); // 0,8 / 0,5 más caída
+    a.playUser(piano(1), 0);
+    a.setSustain(0, true);
+    a.releaseKey(0, 60);
+    a.seek(1);
+    assert.equal(stopTimes.length, 3);
+    assert.ok(stopTimes.slice(1).every(t => t < 0.2));
+    a.tick("running", 1, 1, 0.5);
+    assert.equal(stopTimes[3], first);
+    a.disable();
+  });
+
+  it("un arpegio con pedal limita las voces y el cambio de canción retira las restantes", async () => {
+    const { a } = make();
+    await a.enable();
+    await flush();
+    const initial = stats.stops;
+    a.setSustain(1, true);
+    for (let i = 0; i < 80; i++) {
+      a.playUser(piano(0), 1);
+      a.releaseKey(1, 60);
+    }
+    assert.equal(stats.stops - initial, 16);
+    a.setBacking([]);
+    assert.equal(stats.stops - initial, 80);
+    a.setSustain(1, false);
+    assert.equal(stats.stops - initial, 80);
+    a.disable();
+  });
+
+  it("CC64 no sostiene la percusión ni afecta a las notas programadas", async () => {
+    const { a } = make();
+    await a.enable();
+    await flush();
+    a.setSustain(2, true);
+    const before = stats.stops;
+    a.playUser(drum, 2);
+    a.playUser(piano(0));
+    assert.ok(stats.stops > before + 1);
+    const scheduled = stats.stops;
+    a.releaseKey(2, drum.midi);
+    a.setSustain(2, false);
+    a.disconnectInput();
+    assert.equal(stats.stops, scheduled);
+    a.disable();
   });
 
   it("el audio se activa sin esperar a las muestras; el piano suena sintetizado hasta que están listas", async () => {
@@ -369,6 +565,7 @@ describe("SongAudio: piano de muestras", () => {
     await a.enable();
     await flush();
     a.setBacking([{ ...piano(1), midi: 48 }, { ...piano(2), midi: 50 }]);
+    await flush(); // La nueva pista prepara sus propias alturas bajo demanda.
     a.tick("running", 0.95, 5);
     const first = stats.samples;
     const stops = stats.stops;

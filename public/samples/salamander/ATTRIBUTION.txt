@@ -16,4 +16,13 @@ velocity layer in 128 kbps mp3 (by the Tone.js project, not by this application)
 playback, this application changes the playback rate (at most +/-1.5 semitones) to
 obtain notes between the recorded ones, and applies its own volume envelope.
 
+Experimental bank (expressive-v1/): MIDICoach converted 120 stereo strikes from
+Alexander Holm's Salamander Grand Piano V3 (Yamaha C5), CC BY 3.0 as linked above.
+Source: https://archive.org/download/SalamanderGrandPianoV3/SalamanderGrandPianoV3_48khz24bit.tar.bz2
+SHA-1: 90dfa11fa1f812a1cd956f38e66bc82820c918aa
+The V3 archive's SFZ header itself reads V2, as does README-original.txt.
+Layers v1, v6, v11 and v15 were encoded from 48 kHz 24-bit WAV at 160 kbps
+MP3, keeping the stereo attack and levels, fading from 5.5 s and limiting the
+tail to 6 s. Playback adjusts pitch and gain using the recorded attack levels.
+
 The original author does not endorse this application.

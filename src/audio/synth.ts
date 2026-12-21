@@ -136,8 +136,17 @@ export function drumKind(midi: number): DrumKind {
 }
 
 interface Voice {
+  start: number;
   gain: GainNode;
   sources: AudioScheduledSourceNode[];
+  key?: LiveKey;
+  releasing?: boolean;
+}
+
+interface LiveKey {
+  channel: number;
+  midi: number;
+  held: boolean;
 }
 
 const MAX_VOICES = 64;
@@ -259,25 +268,70 @@ export class GmSynth {
     else this.playPitched(start, note);
   }
 
+  /** Una voz por ataque. Las voces de una pulsación anterior pueden seguir en caída. */
+  playKey(note: PlayableNote, channel: number): void {
+    const started = this.ctx.currentTime;
+    if (note.percussion) return this.playDrum(started, note.midi, note.velocity);
+    this.playPitched(started, note, { channel, midi: note.midi, held: true });
+  }
+
+  releaseKey(channel: number, midi: number, sustain: boolean): void {
+    for (const voice of this.voices) {
+      const key = voice.key;
+      if (!key?.held || key.channel !== channel || key.midi !== midi) continue;
+      key.held = false;
+      if (!sustain) this.release(voice);
+    }
+  }
+
+  releasePedal(channel: number): void {
+    for (const voice of this.voices) {
+      const key = voice.key;
+      if (key?.channel === channel && !key.held && !voice.releasing) this.release(voice);
+    }
+  }
+
+  private release(voice: Voice): void {
+    // Incluso si ambos mensajes llegaron en el mismo cuadro, conservar el ataque.
+    voice.releasing = true;
+    this.fadeOut(voice, Math.max(this.ctx.currentTime, voice.start + 0.01), SAMPLE_RELEASE_SEC);
+  }
+
+  stopKeys(): void {
+    for (const voice of this.voices) {
+      if (voice.key) this.retire(voice, 0.06);
+    }
+  }
+
+  get hasHeldVoices(): boolean {
+    for (const voice of this.voices) if (voice.key && !voice.releasing) return true;
+    return false;
+  }
+
+  stopScheduled(): void {
+    for (const voice of this.voices) {
+      if (!voice.key) this.retire(voice, 0.06);
+    }
+  }
+
   /** Silencia todas las voces con un fundido corto para que no se oigan chasquidos. */
   stopAll(fadeSec = 0.06): void {
-    const now = this.ctx.currentTime;
-    for (const voice of [...this.voices]) this.fadeOut(voice, now, fadeSec);
+    for (const voice of this.voices) this.retire(voice, fadeSec);
   }
 
   // ---- instrumentos con altura ----
 
-  private playSample(when: number, note: PlayableNote, buffer: AudioBuffer, rate: number): void {
-    const vel = clamp(note.velocity, 0.05, 1);
-    const peak = 0.5 * (0.2 + 0.8 * vel ** 1.5);
+  private playSample(when: number, note: PlayableNote, buffer: AudioBuffer, rate: number, peak: number, key?: LiveKey): void {
     const end = when + Math.max(note.duration, 0.05);
 
     const gain = this.ctx.createGain();
     const g = gain.gain;
     g.setValueAtTime(0.0001, when);
     g.linearRampToValueAtTime(peak, when + 0.003); // evita el chasquido del primer frame
-    g.setValueAtTime(peak, end); // la muestra ya trae su propio decaimiento natural
-    g.setTargetAtTime(0.0001, end, SAMPLE_RELEASE_SEC / 3);
+    if (!key) {
+      g.setValueAtTime(peak, end);
+      g.setTargetAtTime(0.0001, end, SAMPLE_RELEASE_SEC / 3);
+    }
 
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
@@ -285,14 +339,15 @@ export class GmSynth {
     src.connect(gain);
     gain.connect(this.out);
     src.start(when);
-    this.register({ gain, sources: [src] }, end + SAMPLE_RELEASE_SEC + 0.05);
+    // La grabación tiene su propia caída natural. Nunca se repite en bucle.
+    this.register({ start: when, gain, sources: [src], key }, key ? undefined : end + SAMPLE_RELEASE_SEC + 0.05);
   }
 
-  private playPitched(when: number, note: PlayableNote): void {
+  private playPitched(when: number, note: PlayableNote, key?: LiveKey): void {
     if (isSampledPiano(note.program)) {
-      const picked = this.piano?.pick(note.midi);
+      const picked = this.piano?.pick(note.midi, note.velocity);
       if (picked) {
-        this.playSample(when, note, picked.sample, picked.rate);
+        this.playSample(when, note, picked.sample, picked.rate, picked.gain, key);
         return;
       }
     }
@@ -311,7 +366,10 @@ export class GmSynth {
     const g = gain.gain;
     g.setValueAtTime(0.0001, when);
     g.exponentialRampToValueAtTime(peak, attackEnd);
-    if (end < decayEnd) {
+    if (key) {
+      g.exponentialRampToValueAtTime(sustainLevel, decayEnd);
+      if (timbre === PIANO) g.setTargetAtTime(0.0001, decayEnd, 1.6);
+    } else if (end < decayEnd) {
       // La nota se suelta a media caída: se calcula el nivel real en ese instante.
       const level = peak * timbre.sustain ** ((end - attackEnd) / timbre.decay);
       g.exponentialRampToValueAtTime(Math.max(0.0002, level), end);
@@ -319,8 +377,8 @@ export class GmSynth {
       g.exponentialRampToValueAtTime(sustainLevel, decayEnd);
       g.setValueAtTime(sustainLevel, end);
     }
-    g.setTargetAtTime(0.0001, end, timbre.release / 3);
-    const stopAt = end + timbre.release + 0.05;
+    if (!key) g.setTargetAtTime(0.0001, end, timbre.release / 3);
+    const stopAt = key ? undefined : end + timbre.release + 0.05;
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = "lowpass";
@@ -345,7 +403,7 @@ export class GmSynth {
       osc.start(when);
       sources.push(osc);
     }
-    this.register({ gain, sources }, stopAt, filter);
+    this.register({ start: when, gain, sources, key }, stopAt, filter);
   }
 
   // ---- percusión ----
@@ -401,7 +459,7 @@ export class GmSynth {
     osc.connect(gain);
     gain.connect(this.out);
     osc.start(when);
-    this.register({ gain, sources: [osc] }, when + durSec + 0.05);
+    this.register({ start: when, gain, sources: [osc] }, when + durSec + 0.05);
   }
 
   private noiseHit(
@@ -423,7 +481,7 @@ export class GmSynth {
     filter.connect(gain);
     gain.connect(this.out);
     src.start(when, Math.random() * 0.05);
-    this.register({ gain, sources: [src] }, when + durSec + 0.05, filter);
+    this.register({ start: when, gain, sources: [src] }, when + durSec + 0.05, filter);
   }
 
   private noiseBuffer(): AudioBuffer {
@@ -439,19 +497,19 @@ export class GmSynth {
 
   // ---- gestión de voces ----
 
-  private register(voice: Voice, stopAt: number, extra?: AudioNode): void {
+  private register(voice: Voice, stopAt?: number, extra?: AudioNode): void {
     if (voice.sources.length === 0) {
       voice.gain.disconnect();
       extra?.disconnect();
       return;
     }
     while (this.voices.size >= MAX_VOICES) {
-      const oldest = this.voices.values().next().value;
+      const oldest = [...this.voices].find(v => v.releasing) ?? this.voices.values().next().value;
       if (!oldest) break;
-      this.fadeOut(oldest, this.ctx.currentTime, 0.03);
+      this.retire(oldest, 0.03);
     }
     this.voices.add(voice);
-    for (const s of voice.sources) s.stop(stopAt);
+    if (stopAt !== undefined) for (const s of voice.sources) s.stop(stopAt);
     const last = voice.sources[voice.sources.length - 1]!;
     last.onended = () => {
       for (const s of voice.sources) s.disconnect();
@@ -461,25 +519,28 @@ export class GmSynth {
     };
   }
 
+  private retire(voice: Voice, fadeSec: number): void {
+    this.voices.delete(voice);
+    const now = this.ctx.currentTime;
+    // Un ataque programado aún podría empezar durante el fundido de una pausa o salto.
+    if (voice.start > now) {
+      for (const source of voice.sources) source.stop(now);
+    } else {
+      this.fadeOut(voice, now, fadeSec);
+    }
+  }
+
   private fadeOut(voice: Voice, now: number, fadeSec: number): void {
     const param = voice.gain.gain as HoldableParam;
     if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(now);
     else param.cancelScheduledValues(now);
-    param.setTargetAtTime(0.0001, now, fadeSec / 3);
+    param.setTargetAtTime(0.0001, now, fadeSec / 5);
     for (const s of voice.sources) {
       try {
         s.stop(now + fadeSec + 0.05);
       } catch {
         /* ya estaba detenida */
       }
-    }
-    this.voices.delete(voice);
-    const last = voice.sources[voice.sources.length - 1];
-    if (last) {
-      last.onended = () => {
-        for (const s of voice.sources) s.disconnect();
-        voice.gain.disconnect();
-      };
     }
   }
 }

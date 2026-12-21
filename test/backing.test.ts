@@ -26,6 +26,15 @@ function recorder() {
 }
 
 describe("BackingScheduler", () => {
+  it("al volver a A sin seek explícito silencia las voces sostenidas de la vuelta anterior", () => {
+    const r = recorder();
+    const s = new BackingScheduler([{ ...note(1), duration: 4 }], r.sink);
+    s.tick("running", 1, 2);
+    s.tick("running", 2, 2);
+    s.tick("running", 1, 2);
+    assert.equal(r.stops(), 1);
+    assert.deepEqual(r.played.map(p => p.time), [1, 1]);
+  });
   it("adapta el retraso y la duración a la velocidad y reprograma las notas futuras", () => {
     const played: Array<{ time: number; duration: number; delay: number }> = [];
     let stops = 0;

@@ -7,9 +7,9 @@ import type { NoteEvent } from "../src/motor/index";
 
 describe("parseMidiMessage", () => {
   it("Note On con velocidad > 0 es una pulsación y conserva número y velocidad", () => {
-    assert.deepEqual(parseMidiMessage([0x90, 60, 100]), { type: "on", note: 60, velocity: 100 });
-    assert.deepEqual(parseMidiMessage([0x95, 21, 1]), { type: "on", note: 21, velocity: 1 }); // otro canal
-    assert.deepEqual(parseMidiMessage([0x90, 108, 127]), { type: "on", note: 108, velocity: 127 });
+    assert.deepEqual(parseMidiMessage([0x90, 60, 100]), { type: "on", channel: 0, note: 60, velocity: 100 });
+    assert.deepEqual(parseMidiMessage([0x95, 21, 1]), { type: "on", channel: 5, note: 21, velocity: 1 });
+    assert.deepEqual(parseMidiMessage([0x90, 108, 127]), { type: "on", channel: 0, note: 108, velocity: 127 });
   });
 
   it("Note On con velocidad 0 equivale a Note Off", () => {
@@ -21,8 +21,15 @@ describe("parseMidiMessage", () => {
     assert.equal(parseMidiMessage([0x8f, 60])?.type, "off");
   });
 
-  it("ignora mensajes que no son notas o están incompletos", () => {
-    assert.equal(parseMidiMessage([0xb0, 64, 127]), null); // pedal
+  it("el pedal distingue canal y umbral y no se confunde con una nota", () => {
+    assert.deepEqual(parseMidiMessage([0xbf, 64, 64]), { type: "sustain", channel: 15, down: true });
+    assert.deepEqual(parseMidiMessage([0xb3, 64, 63]), { type: "sustain", channel: 3, down: false });
+    assert.deepEqual(parseMidiMessage([0x93, 64, 0]), { type: "off", channel: 3, note: 64, velocity: 0 });
+  });
+
+  it("ignora otros controles y mensajes incompletos", () => {
+    assert.equal(parseMidiMessage([0xb0, 64]), null);
+    assert.equal(parseMidiMessage([0xb0, 67, 127]), null);
     assert.equal(parseMidiMessage([0xe0, 0, 64]), null); // pitch bend
     assert.equal(parseMidiMessage([0xf8]), null); // reloj
     assert.equal(parseMidiMessage([0x90]), null);

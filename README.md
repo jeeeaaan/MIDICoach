@@ -92,6 +92,7 @@ Abre la dirección que aparece en la terminal.
 | `npm run build` | Comprueba los tipos y genera la versión de producción. |
 | `npm run preview` | Sirve la versión compilada en local. |
 | `npm run verify:practice` | Compila y prueba la práctica con entradas simuladas. |
+| `npm run verify:expression` | Prueba la intensidad, la duración y el pedal CC64 en un teclado simulado de 61 teclas y en la reproducción del archivo. |
 | `npm run verify:pwa` | Verifica la instalación, la caché y el uso sin conexión después de compilar. |
 | `npm run verify:upgrade` | Compila, ejecuta las pruebas de PWA y comprueba la actualización desde el segundo roadmap y la restauración de ambas generaciones de respaldos. |
 
@@ -99,6 +100,39 @@ Las verificaciones en navegador requieren Node.js 22 o posterior y Edge o Chrome
 
 Para probar la actualización también necesitas Git, `tar` y el commit `2dbd312` en el historial local. La prueba usa un perfil temporal del navegador y genera sus propios MIDI y respaldos. Consulta las comprobaciones pendientes con dispositivos físicos en el [tercer roadmap](ROADMAP-3.md).
 
+## Elegir piano y practicar sin conexión
+
+En **Ajustes → Sonido → Piano** elige Ligero (30 muestras, 2,01 MB en total) o
+Expresivo (120 muestras, 13,75 MB). La aplicación empieza con Ligero y recuerda
+tu elección en este dispositivo. Puedes cambiar de sonido durante la canción.
+
+Conecta el piano MIDI y activa **Ajustes → Sonido → Audio**. En **Practicar** y
+**Ritmo**, cada tecla acertada responde a la intensidad de tu pulsación. Prueba
+a tocar el bajo suavemente y destacar la melodía del acorde. Con Expresivo
+también cambia el timbre. La intensidad no afecta a la evaluación ni se guarda
+en el historial. El acompañamiento y **Escuchar** respetan el archivo original.
+
+Mantén una tecla pulsada para dejarla resonar. El pedal de sostenido (CC64)
+prolonga las notas que sueltas en su canal. Al levantarlo, las que mantienes
+pulsadas siguen sonando. Cada grabación decae hasta su final natural.
+El pedal del archivo controla el acompañamiento y **Escuchar**, incluso al
+saltar a otro pasaje. La evaluación de acordes sigue usando las pulsaciones.
+
+El teclado de bienvenida usa el piano elegido. Las teclas en pantalla tienen
+una intensidad fija. Si la muestra aún no está lista, se usa el sonido disponible
+para que la pulsación se oiga de inmediato.
+
+Al activar el audio se preparan las próximas notas. Para tener todas las alturas
+e intensidades disponibles sin red, pulsa **Guardar sin conexión** y espera a que
+aparezca **Listo sin conexión**. Puedes pausar, reanudar o reintentar la descarga.
+**Liberar espacio** quita las muestras guardadas del piano elegido y conserva
+el otro piano, los MIDI y los datos de práctica. Al usarlo de nuevo con conexión
+se guardarán las muestras necesarias.
+
+Consulta la [preparación del banco y prueba de escucha](scripts/salamander.md).
+Para probar la actualización desde el tercer roadmap, compila y ejecuta
+`node scripts/verify-pwa.mjs --upgrade --from-roadmap3` con el commit `5e5359c` disponible.
+
 ## Créditos
 
-Las muestras de Salamander Grand Piano V3 proceden de Tone.js y se distribuyen bajo licencia CC BY 3.0. Consulta los créditos en la ayuda de la aplicación.
+Salamander Grand Piano V3 de Alexander Holm se distribuye bajo CC BY 3.0. Ligero utiliza las muestras de Tone.js y Expresivo se convirtió desde los WAV originales. Consulta la [atribución y las transformaciones](public/samples/salamander/ATTRIBUTION.txt).

@@ -9,6 +9,8 @@ export interface NoteEvent {
   /** Inicio en segundos, ya con los cambios de tempo aplicados. */
   time: number;
   duration: number;
+  /** Solo para reproducir el archivo con CC64. La duración visual sigue siendo la de la tecla. */
+  soundingDuration?: number;
   velocity?: number;
   /** Índice de la pista de origen (opcional, útil para la interfaz). */
   track?: number;

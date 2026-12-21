@@ -7,26 +7,32 @@ export interface MidiDevice {
 export type StatusKind = "info" | "ok" | "error";
 
 export interface MidiInputHandlers {
-  onNoteOn(midi: number, velocity: number, timestamp: number): void;
-  onNoteOff(midi: number): void;
+  onNoteOn(midi: number, velocity: number, timestamp: number, channel: number): void;
+  onNoteOff(midi: number, channel: number): void;
+  onSustain?(channel: number, down: boolean): void;
   onStatus(text: string, kind: StatusKind): void;
   /** Lista actual de dispositivos y el seleccionado (o null). */
   onDevices(devices: MidiDevice[], selectedId: string | null): void;
 }
 
-export type MidiMessage = { type: "on" | "off"; note: number; velocity: number };
+export type MidiMessage =
+  | { type: "on" | "off"; channel: number; note: number; velocity: number }
+  | { type: "sustain"; channel: number; down: boolean };
 
 /**
  * Interpreta un mensaje MIDI crudo. Note On con velocidad 0 equivale a Note Off.
- * Ignora todo lo que no sea nota (control, pitch bend, reloj, etc.) y mensajes incompletos.
+ * CC64 activa el pedal a partir de 64, por canal. Ignora los demás controles.
  */
 export function parseMidiMessage(data: ArrayLike<number> | null | undefined): MidiMessage | null {
   if (!data || data.length < 2) return null;
   const status = (data[0] ?? 0) & 0xf0;
+  const channel = data[0] & 0x0f;
   const note = data[1] ?? 0;
   const velocity = data[2] ?? 0;
-  if (status === 0x90 && velocity > 0) return { type: "on", note, velocity };
-  if (status === 0x80 || (status === 0x90 && velocity === 0)) return { type: "off", note, velocity };
+  if (status !== 0x80 && data.length < 3) return null;
+  if (status === 0xb0 && note === 64) return { type: "sustain", channel, down: velocity >= 64 };
+  if (status === 0x90 && velocity > 0) return { type: "on", channel, note, velocity };
+  if (status === 0x80 || (status === 0x90 && velocity === 0)) return { type: "off", channel, note, velocity };
   return null;
 }
 
@@ -148,7 +154,8 @@ export class MidiInput {
   private onMessage(e: MIDIMessageEvent): void {
     const msg = parseMidiMessage(e.data);
     if (!msg) return;
-    if (msg.type === "on") this.handlers.onNoteOn(msg.note, msg.velocity, e.timeStamp);
-    else this.handlers.onNoteOff(msg.note);
+    if (msg.type === "sustain") this.handlers.onSustain?.(msg.channel, msg.down);
+    else if (msg.type === "on") this.handlers.onNoteOn(msg.note, msg.velocity, e.timeStamp, msg.channel);
+    else this.handlers.onNoteOff(msg.note, msg.channel);
   }
 }

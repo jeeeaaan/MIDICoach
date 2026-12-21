@@ -95,6 +95,24 @@
                 <output id="volumeValue" for="volume">70 %</output>
               </div>
               <p class="hint" id="audioHint"></p>
+              <div class="piano-options">
+                <label class="field">
+                  <span>Piano</span>
+                  <select id="pianoBank" aria-describedby="pianoSize">
+                    <option value="light">Ligero</option>
+                    <option value="expressive">Expresivo</option>
+                  </select>
+                </label>
+                <p id="pianoSize" class="hint"></p>
+                <progress id="pianoProgress" aria-label="Muestras de piano guardadas" value="0" max="30"></progress>
+                <p class="hint" id="pianoSaved"></p>
+                <div class="piano-actions">
+                  <button class="btn" type="button" id="savePiano"></button>
+                  <button class="btn ghost" type="button" id="removePiano">Liberar espacio</button>
+                </div>
+                <p id="pianoNotice" role="status" class="hint"></p>
+                <p class="hint" id="pianoMemory"></p>
+              </div>
               <div class="audio-control">
                 <label class="toggle">
                   <input id="metronome" type="checkbox" aria-describedby="metronomeHint" />
@@ -568,9 +586,11 @@
         <details id="ayuda-audio" class="help-topic">
           <summary>Configurar el audio</summary>
           <p>En <em>Practicar</em>, conecta tu teclado MIDI y activa <em>Audio</em> en <em>Ajustes</em>. Oirás tus aciertos, el acompañamiento y la batería. El acompañamiento espera contigo.</p>
+          <p>En Practicar y Ritmo, cada tecla MIDI responde a la fuerza con que la tocas, incluso dentro de un acorde. La intensidad no cambia la puntuación. El teclado en pantalla usa una intensidad fija. El acompañamiento y Escuchar siguen las intensidades del archivo.</p>
+          <p>Para sostener una nota, mantén la tecla pulsada o pisa el pedal de sostenido (CC64). Al levantar el pedal siguen sonando las teclas que mantienes pulsadas. El pedal no completa acordes. En Escuchar y en el acompañamiento se usa el pedal grabado en el archivo.</p>
           <p>En <em>Escuchar</em>, pulsa <em>Audio</em> en la barra inferior. Suenan todas las pistas en su altura original, incluso sin un piano conectado. Ajusta el volumen en <em>Ajustes</em>.</p>
           <p>En <em>Ajustes → Sonido</em>, activa <em>Metrónomo</em> y ajusta su volumen. El clic más agudo marca el primer pulso del compás. Sigue los cambios de tempo y se detiene al pausar o esperar una nota. Si usas el micrófono, escucha el clic con audífonos.</p>
-          <p>La primera vez se descargan unos 2 MB de muestras de piano. Mientras cargan se usa un sonido básico. Los demás instrumentos y la percusión usan sonidos sintetizados.</p>
+          <p>En Ajustes → Sonido → Piano, elige Ligero (una intensidad) o Expresivo (cuatro intensidades). Solo se cargan las muestras próximas. Puedes cambiar de piano sin reiniciar la canción. Si falta una grabación se usa otra disponible o el sonido básico.</p>
         </details>
 
         <details id="ayuda-controles" class="help-topic">
@@ -647,8 +667,7 @@
           <ul>
             <li>Puedes abrir archivos MIDI de tu equipo, usar la canción de prueba y consultar esta ayuda. La práctica por tramos y la digitación funcionan en el navegador.</li>
             <li>
-              El sonido de piano grabado se guarda la primera vez que activas el <em>Audio</em> con conexión. Si no lo
-              has hecho, sin conexión el piano suena con el sonido básico.
+              En Ajustes → Sonido → Piano, pulsa Guardar sin conexión para descargar el piano completo. Puedes pausar y reanudar la descarga. Liberar espacio elimina solo las muestras guardadas del piano elegido. Al reproducir se volverán a descargar las que necesites.
             </li>
           </ul>
           <p>
@@ -665,7 +684,7 @@
             (<a href="https://archive.org/details/SalamanderGrandPianoV3" target="_blank" rel="noopener">archive.org</a>),
             licencia
             <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">Creative Commons Atribución 3.0 (CC BY 3.0)</a>.
-            Se utilizan 30 grabaciones MP3 de la versión distribuida por Tone.js, con una sola capa de intensidad. Las notas intermedias se generan modificando la velocidad de reproducción. El autor original no avala ni respalda esta aplicación.
+            Ligero usa 30 MP3 de Tone.js. Expresivo usa 120 grabaciones originales de cuatro intensidades, convertidas a MP3 estéreo con un fundido en las colas largas. Las notas intermedias se generan modificando la velocidad de reproducción. El autor original no avala ni respalda esta aplicación.
           </p>
         </details>
       </article>
