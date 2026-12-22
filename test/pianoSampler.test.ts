@@ -2,11 +2,12 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { PianoSampler, pickSample, SAMPLE_SPECS } from "../src/audio/pianoSampler";
+import { banks, PianoSampler, pickSample } from "../src/audio/pianoSampler";
 import type { PianoState } from "../src/audio/pianoSampler";
 import { isSampledPiano } from "../src/audio/synth";
 
 const SAMPLES_DIR = join(import.meta.dirname, "..", "public", "samples", "salamander");
+const SAMPLE_SPECS = banks.light.map(({ midi, path }) => ({ midi, name: path.split("/").at(-1)!.slice(0, -4) }));
 
 describe("mapa de muestras", () => {
   it("son 30 muestras cada tercera menor, de A0 (21) a C8 (108)", () => {

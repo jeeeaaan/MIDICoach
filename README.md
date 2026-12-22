@@ -118,6 +118,16 @@ pulsadas siguen sonando. Cada grabación decae hasta su final natural.
 El pedal del archivo controla el acompañamiento y **Escuchar**, incluso al
 saltar a otro pasaje. La evaluación de acordes sigue usando las pulsaciones.
 
+En **Ajustes → Sonido → Piano** puedes activar **Resonancia con pedal**
+para dar más cuerpo a las notas con el pedal bajado y **Reverberación de sala**
+para añadir una cola estéreo breve. **Sonido seco** apaga ambos efectos
+sin cambiar el sostenido ni el volumen. Es la mezcla inicial. La aplicación
+recuerda los dos ajustes en este dispositivo. El metrónomo y la percusión
+quedan fuera de los efectos. No se descargan grabaciones adicionales.
+
+Ejecuta `npm run verify:mix` para [comparar las cuatro mezclas](scripts/mezcla.md)
+con el mismo pasaje en Edge o Chrome.
+
 El teclado de bienvenida usa el piano elegido. Las teclas en pantalla tienen
 una intensidad fija. Si la muestra aún no está lista, se usa el sonido disponible
 para que la pulsación se oiga de inmediato.
@@ -129,7 +139,13 @@ aparezca **Listo sin conexión**. Puedes pausar, reanudar o reintentar la descar
 el otro piano, los MIDI y los datos de práctica. Al usarlo de nuevo con conexión
 se guardarán las muestras necesarias.
 
-Consulta la [preparación del banco y prueba de escucha](scripts/salamander.md).
+Si hay una versión nueva, **Actualizar piano** conserva la descarga anterior
+hasta completar la nueva. La selección, los créditos y el espacio ocupado
+se muestran por banco. Si faltan grabaciones se intenta usar otra capa,
+el piano anterior o el sonido de respaldo.
+
+Consulta la [guía para registrar otro piano](scripts/pianos.md) y la
+[preparación de Salamander y prueba de escucha](scripts/salamander.md).
 Para probar la actualización desde el tercer roadmap, compila y ejecuta
 `node scripts/verify-pwa.mjs --upgrade --from-roadmap3` con el commit `5e5359c` disponible.
 

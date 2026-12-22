@@ -2,8 +2,11 @@ import { it } from "node:test";
 import assert from "node:assert/strict";
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import inventory from "../src/audio/expressive.json";
-import { PianoSampler, SAMPLE_SPECS } from "../src/audio/pianoSampler";
+import expressive from "../src/audio/expressive.json";
+import { banks, PianoSampler } from "../src/audio/pianoSampler";
+
+const inventory = expressive.samples;
+const SAMPLE_SPECS = banks.light.map(({ midi, path }) => ({ midi, name: path.split("/").at(-1)!.slice(0, -4) }));
 
 it("incluye cuatro tomas distintas por cada altura de A0 a C8", () => {
   assert.equal(inventory.length, 120);
@@ -12,8 +15,8 @@ it("incluye cuatro tomas distintas por cada altura de A0 a C8", () => {
     const row = inventory.filter(s => s.midi === midi);
     assert.deepEqual(row.map(s => s.layer), [1, 6, 11, 15]);
     for (const s of row) {
-      assert.equal(s.path, `expressive-v1/${name}v${s.layer}.mp3`);
-      assert.equal(statSync(join(import.meta.dirname, "../public/samples/salamander", s.path)).size, s.bytes);
+      assert.equal(s.path, `salamander/expressive-v1/${name}v${s.layer}.mp3`);
+      assert.equal(statSync(join(import.meta.dirname, "../public/samples", s.path)).size, s.bytes);
       assert.ok(s.bytes > 5000 && Number.isFinite(s.attackDb));
     }
   }
@@ -67,7 +70,7 @@ it("conserva la altura si falta una capa y reintenta solo la que falta", async (
 });
 
 it("permite usar la síntesis si solo quedan muestras lejanas", async () => {
-  const { sampler } = setup(new Set(inventory.slice(4).map(s => s.path.split("/")[1])));
+  const { sampler } = setup(new Set(inventory.slice(4).map(s => s.path.split("/").at(-1)!)));
   await sampler.load();
   assert.equal(sampler.pick(60, 1), null);
   assert.equal(sampler.pick(21, 1)!.sample, "A0v15.mp3");

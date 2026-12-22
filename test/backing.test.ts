@@ -26,6 +26,15 @@ function recorder() {
 }
 
 describe("BackingScheduler", () => {
+  it("escala los intervalos de resonancia junto con la duración sin cambiar el original", () => {
+    const piano: PlayableNote = { ...note(1), pedal: [[0.1, 0.2], [0.3, 0.5]] };
+    const played: PlayableNote[] = [];
+    const s = new BackingScheduler([piano], { play: n => played.push(n), stopAll() {} });
+    s.tick("running", 1, null, 0.5);
+    assert.deepEqual(played[0].pedal, [[0.2, 0.4], [0.6, 1]]);
+    assert.equal(piano.pedal![0][0], 0.1);
+  });
+
   it("al volver a A sin seek explícito silencia las voces sostenidas de la vuelta anterior", () => {
     const r = recorder();
     const s = new BackingScheduler([{ ...note(1), duration: 4 }], r.sink);

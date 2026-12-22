@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { banks, PianoSampler, upcoming } from "../src/audio/pianoSampler";
 import { PianoFiles, cacheNames } from "../src/audio/pianoFiles";
 
-const base = "https://example.test/app/samples/salamander/";
+const base = "https://example.test/app/samples/";
 const light = banks.light.find(s => s.midi === 60)!;
 const strong = banks.expressive.find(s => s.midi === 60 && s.layer === 15)!;
 const soft = banks.expressive.find(s => s.midi === 60 && s.layer === 1)!;
@@ -14,6 +14,7 @@ function fixture() {
   const requests: string[] = [];
   const config = { quota: false, interrupt: false };
   const storage = {
+    async keys() { return [...new Set([...saved.keys()].map(k => k.split(":")[0]))]; },
     async open(name: string) {
       const key = (url: string) => name + ":" + url;
       return {
@@ -40,7 +41,7 @@ function fixture() {
 
 it("los tamaños mostrados corresponden a los archivos de ambos bancos", () => {
   for (const file of [...banks.light, ...banks.expressive]) {
-    assert.equal(statSync(join(import.meta.dirname, "../public/samples/salamander", file.path)).size, file.bytes);
+    assert.equal(statSync(join(import.meta.dirname, "../public/samples", file.path)).size, file.bytes);
   }
 });
 
@@ -82,6 +83,26 @@ it("una cuota agotada conserva el audio recibido y las muestras anteriores", asy
   assert.equal((await files.read(soft)).byteLength, soft.bytes);
 });
 
+it("una actualización fallida conserva la versión anterior y respeta otras instalaciones", async () => {
+  const { files, config, saved } = fixture();
+  const old = "mipiano-samples-v0:";
+  const local = old + base + "anterior.mp3";
+  const other = old + base.replace("/app/", "/otra/") + "anterior.mp3";
+  saved.set(local, new Response("local"));
+  saved.set(other, new Response("otra"));
+  await files.inspect("light");
+  assert.equal(files.info.light.outdated, true);
+  config.interrupt = true;
+  await files.prepare("light");
+  assert.ok(saved.has(local));
+  assert.equal(files.info.light.state, "incomplete");
+  config.interrupt = false;
+  await files.prepare("light");
+  assert.equal(files.info.light.saved.size, 30);
+  assert.equal(files.info.light.outdated, false);
+  assert.ok(!saved.has(local) && saved.has(other));
+});
+
 const ctx = {
   sampleRate: 48000,
   async decodeAudioData(data: ArrayBuffer) {
@@ -101,6 +122,27 @@ it("sin la capa preferida prioriza otra guardada para la misma altura y luego Li
     await sampler.prepare("expressive", [{ time: 0, midi: 61, velocity: 1 }], 0);
     const sample = sampler.pick(61, 1)?.sample as unknown as { name: string };
     assert.equal(sample.name, cached ? soft.path : light.path);
+  }
+});
+
+it("si falla el banco elegido se conserva el último disponible incluso al reabrir sin red", async () => {
+  for (const reopen of [true, false]) {
+    const sampler = new PianoSampler(ctx, {
+      baseUrl: base,
+      fallbackBank: reopen ? () => "expressive" : undefined,
+      read: async file => {
+        if (file.bank === "light") throw new Error("offline");
+        return new TextEncoder().encode(file.path).buffer;
+      },
+    });
+    const notes = [{ time: 0, midi: 61, velocity: 1 }];
+    if (!reopen) await sampler.prepare("expressive", notes, 0);
+    await sampler.prepare("light", notes, 0);
+    assert.equal(sampler.state, "error");
+    assert.ok((sampler.pick(61, 1)?.sample as unknown as { name: string }).name.includes("expressive-v1"));
+    assert.equal(sampler.pick(61, 1)?.rate, 2 ** (1 / 12));
+    await sampler.prepare("expressive", notes, 0);
+    assert.equal(sampler.state, "ready");
   }
 });
 

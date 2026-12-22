@@ -117,6 +117,13 @@ on its MIDI channel. Lifting the pedal leaves held keys sounding. Each sample
 decays to its natural end. Listen and backing tracks use the pedal in the file,
 including after a seek. Chord scoring still depends on key presses.
 
+Under **Settings → Sound → Piano**, enable **Pedal resonance** to add body while
+the sustain pedal is down, or **Room reverb** for a short stereo decay.
+**Dry sound** turns both off without changing sustain or volume. It is the
+initial setting. The app remembers both choices on this device. The metronome
+and drums stay dry. Neither effect needs additional recordings.
+Run `npm run verify:mix` to compare the four mixes in Edge or Chrome.
+
 Under **Settings → Sound → Piano**, choose Light (30 samples, 2.01 MB total)
 or Expressive (120 samples, 13.75 MB). Light is the default. Your selection is
 saved on this device and you can switch during playback. The player loads upcoming
@@ -124,6 +131,10 @@ notes on demand. Choose **Save offline** to download the entire piano. You can
 pause, resume or retry. **Free up space** removes only the selected piano’s saved
 samples, keeping the other piano, MIDI files and practice data. Both banks use Alexander
 Holm's Salamander Grand Piano V3 under CC BY 3.0. See [credits and changes](public/samples/salamander/ATTRIBUTION.txt).
+
+**Update piano** keeps the previous download until the new version is complete.
+If a recording is missing, the app tries another layer, the previous piano or
+the basic sound. See [how to register a piano](scripts/pianos.md) (in Spanish).
 
 ## Project Status
 

@@ -3,6 +3,8 @@ import type { EngineState } from "../motor";
 import { BackingScheduler } from "./backing";
 import type { PlayableNote } from "./backing";
 import { PianoSampler, SCREEN_VELOCITY } from "./pianoSampler";
+import { defaultBank } from "./pianoCatalog";
+import { dryPiano, type PianoMix } from "./pianoEffects";
 import type { PianoBank, PianoNote, PianoState, SamplerOptions } from "./pianoSampler";
 import { GmSynth, isSampledPiano } from "./synth";
 import { ClickOutput, Metronome, type ClickTrack } from "./metronome";
@@ -11,6 +13,7 @@ export interface SongAudioOptions {
   /** Carpeta de las muestras de piano. Sin ella solo suena el sintetizador. */
   pianoBaseUrl?: string;
   pianoBank?: PianoBank;
+  fallbackBank?: SamplerOptions["fallbackBank"];
   read?: SamplerOptions["read"];
   cached?: SamplerOptions["cached"];
   onMemory?: SamplerOptions["onMemory"];
@@ -48,6 +51,7 @@ export class SongAudio {
   private previewTimer?: ReturnType<typeof setTimeout>;
   private previewActive = false;
   private readonly pedals = new Set<number>();
+  private mix = dryPiano;
   private position = 0;
   private preparedAt = -Infinity;
   private bank: PianoBank;
@@ -55,7 +59,7 @@ export class SongAudio {
 
   constructor(options: SongAudioOptions = {}) {
     this.options = options;
-    this.bank = options.pianoBank ?? "light";
+    this.bank = options.pianoBank ?? defaultBank;
   }
 
   /** Estado del piano de muestras ("idle" si no está configurado o aún no se activó el audio). */
@@ -79,10 +83,13 @@ export class SongAudio {
   private instrument(ctx: AudioContext): GmSynth {
     if (!this.synth) {
       this.synth = new GmSynth(ctx, this.volume);
+      this.synth.effects.setMix(this.mix);
+      for (const channel of this.pedals) this.synth.effects.pedal(channel, true);
       const { pianoBaseUrl, fetchFn, onPianoState } = this.options;
       if (pianoBaseUrl) {
         this.sampler = new PianoSampler(ctx, {
           baseUrl: pianoBaseUrl, bank: this.bank, fetchFn, onState: onPianoState,
+          fallbackBank: this.options.fallbackBank,
           read: this.options.read, cached: this.options.cached, onMemory: this.options.onMemory,
         });
         this.synth.setPiano(this.sampler);
@@ -118,7 +125,7 @@ export class SongAudio {
     this.on = false;
     this.stopPreview();
     this.synth?.stopAll();
-    this.pedals.clear();
+    this.clearPedals();
     this.scheduler = null;
     this.suspendIfUnused();
   }
@@ -181,7 +188,7 @@ export class SongAudio {
 
   tick(state: EngineState, time: number, ceiling: number | null, rate = 1, counting = false): void {
     // Puede no haber ninguna pista de acompañamiento que silencie el scheduler.
-    if (state === "paused" || state === "idle") this.synth?.stopKeys();
+    if (state === "paused" || state === "idle") this.synth?.stopAll();
     this.position = time;
     if (this.on && (time < this.preparedAt || time >= this.preparedAt + 0.25)) this.preparePiano();
     this.scheduler?.tick(counting ? "idle" : state, time, ceiling, rate);
@@ -194,6 +201,11 @@ export class SongAudio {
     if (this.on) this.preparePiano();
     this.scheduler?.seek(time);
     this.metronome?.seek(time);
+  }
+
+  setPianoMix(mix: PianoMix) {
+    this.mix = mix;
+    this.synth?.effects.setMix(mix);
   }
 
   setPianoBank(bank: PianoBank) {
@@ -250,6 +262,7 @@ export class SongAudio {
   }
 
   setSustain(channel: number, down: boolean): void {
+    this.synth?.effects.pedal(channel, down);
     if (down) this.pedals.add(channel);
     else {
       this.pedals.delete(channel);
@@ -264,8 +277,13 @@ export class SongAudio {
     this.previewTimer = setTimeout(() => this.stopPreview(), 350);
   }
 
-  disconnectInput(): void {
+  private clearPedals() {
+    for (const channel of this.pedals) this.synth?.effects.pedal(channel, false);
     this.pedals.clear();
+  }
+
+  disconnectInput(): void {
+    this.clearPedals();
     this.synth?.stopKeys();
     this.finishPreviewIfQuiet();
   }

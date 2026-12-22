@@ -324,9 +324,11 @@ a.btn {
   border-block: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
 }
+#pianoCredits { color: inherit; overflow-wrap: anywhere; }
 .piano-options progress { width: 100%; height: 8px; accent-color: #61d8c2; }
 .piano-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .piano-actions .btn { flex: auto; min-height: 40px; padding: 6px 9px; font-size: 13px; }
+.piano-mix .toggle { flex: 1 1 auto; padding: 6px 9px; font-size: 13px; }
 #pianoNotice:empty { display: none; }
 #pianoNotice { color: inherit; }
 

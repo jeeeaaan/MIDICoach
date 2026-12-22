@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { cacheNames, pianos } from "../src/audio/pianoCatalog.ts";
 
 export interface PrecacheFile {
   /** Ruta relativa a la carpeta de salida, con "/" ("index.html", "assets/index-abc.js"). */
@@ -29,7 +30,9 @@ export function buildServiceWorker(template: string, files: readonly PrecacheFil
     throw new Error("La plantilla del service worker no tiene los marcadores __VERSION__ y __PRECACHE__");
   }
   const paths = [...new Set(files.map((f) => precachePath(f.path)))].sort();
+  const samples = pianos.flatMap(p => p.samples.map(s => ["samples/" + s.path, cacheNames[p.id]]));
   const out = template
+    .replaceAll("__SAMPLES__", JSON.stringify(samples))
     .replaceAll("__VERSION__", versionOf(files))
     .replaceAll("__PRECACHE__", JSON.stringify(paths, null, 2));
   if (/__[A-Z]+__/.test(out.replace(/__proto__/g, ""))) throw new Error("Quedan marcadores sin sustituir");

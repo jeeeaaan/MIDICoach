@@ -6,6 +6,7 @@ export interface PlayableNote {
   /** Inicio en segundos del tiempo musical de la canción. */
   time: number;
   duration: number;
+  pedal?: [number, number][];
   /** 0 a 1. */
   velocity: number;
   /** Programa General MIDI, 0 a 127. */
@@ -71,7 +72,10 @@ export class BackingScheduler {
         this.cursor++;
         const delay = (note.time - time) / rate;
         if (delay < -LATE_SEC) continue;
-        this.sink.play(rate === 1 ? note : { ...note, duration: note.duration / rate }, Math.max(0, delay));
+        this.sink.play(rate === 1 ? note : {
+          ...note, duration: note.duration / rate,
+          pedal: note.pedal?.map(([start, end]) => [start / rate, end / rate]),
+        }, Math.max(0, delay));
         this.sounding = true;
       }
     } else if (state === "paused") {

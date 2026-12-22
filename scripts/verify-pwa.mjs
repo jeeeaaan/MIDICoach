@@ -45,6 +45,7 @@ if (!browserPath) {
 }
 
 let server = null;
+let bankProject;
 let browser = null;
 const profile = mkdtempSync(join(tmpdir(), "mipiano-pwa-"));
 
@@ -97,7 +98,12 @@ async function runChecks() {
     ws.close();
     return;
   }
-  server = await preview({ root: ROOT, configFile: false, preview: { host: "127.0.0.1", port: 0, open: false } });
+  if (process.argv.includes("--banks")) {
+    const { buildBankProject } = await import("./bank-project.mjs");
+    bankProject = mkdtempSync(join(ROOT, "node_modules", "bank-test-"));
+    await buildBankProject(ROOT, bankProject);
+  }
+  server = await preview({ root: bankProject ?? ROOT, configFile: false, preview: { host: "127.0.0.1", port: 0, open: false } });
   const ORIGIN = `http://127.0.0.1:${server.httpServer.address().port}`;
   await waitFor(() => fetch(ORIGIN + "/").then((r) => r.ok), "servidor de vista previa");
 
@@ -166,6 +172,20 @@ async function runChecks() {
     select("expressive"); select("light"); select("expressive");
     return snapshot() === before && el("pianoProgress").max === 120;
   `));
+  check("Los efectos se activan por separado y Sonido seco conserva el avance", await pianoUI(`
+    const snapshot = () => ["state","done","expected","errors","volume","pianoBank"].map(id => el(id).value ?? el(id).textContent).join("|");
+    const before = snapshot();
+    const dry = () => el("dryPiano").disabled && !el("pianoResonance").checked && !el("pianoRoom").checked;
+    if (!dry()) return false;
+    el("pianoRoom").click();
+    if (el("dryPiano").disabled || el("pianoResonance").checked || !el("pianoRoom").checked) return false;
+    el("pianoResonance").click();
+    el("dryPiano").click();
+    if (!dry()) return false;
+    el("pianoResonance").click();
+    el("pianoRoom").click();
+    return before === snapshot();
+  `));
   await pianoUI(`
     const progress = el("pianoProgress");
     const observer = new MutationObserver(() => {
@@ -184,6 +204,24 @@ async function runChecks() {
   const complete = await cacheInfo();
   check("Se completan las 120 muestras sin alterar Ligero", complete["mipiano-expressive-v1"].length === 120 &&
     complete["mipiano-samples-v1"].length === 1);
+  if (bankProject) {
+    const snapshot = () => pianoUI('return ["state","done","expected","errors"].map(id => el(id).textContent).join("|")');
+    const before = await snapshot();
+    await evaluate('caches.open("mipiano-bank-stage-v1").then(c => c.put("/samples/stage/old.mp3", new Response("old")))');
+    for (const [id, count, version] of [["studio", 120, 1], ["stage", 6, 2]]) {
+      await pianoUI(`select("${id}")`);
+      if (id === "stage") {
+        await waitFor(() => pianoUI('return el("savePiano").textContent === "Actualizar piano"'), "ofrecer actualización de Stage");
+      }
+      await pianoUI('el("savePiano").click()');
+      await waitFor(() => pianoUI(`return el("pianoBank").value === "${id}" && el("pianoProgress").max === ${count}
+        && el("savePiano").textContent === "Listo sin conexión"`), "descargar " + id);
+      check(id + " se registra y descarga sin alterar la práctica", before === await snapshot() &&
+        (await cacheInfo())["mipiano-bank-" + id + "-v" + version].length === count);
+    }
+    check("La actualización retira la versión anterior de Stage", !(await cacheInfo())["mipiano-bank-stage-v1"]?.length);
+    await pianoUI('select("expressive")');
+  }
   await pianoUI('el("settingsBtn").click()');
   for (const [width, height, lang] of [[320, 680, "es"], [740, 360, "en"]]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
@@ -192,6 +230,7 @@ async function runChecks() {
       el("language").dispatchEvent(new Event("change"));
       return !el("settings").hidden && el("settings").scrollWidth <= el("settings").clientWidth &&
         el("pianoBank").selectedOptions[0].textContent.includes("${lang === "en" ? "Expressive" : "Expresivo"}") &&
+        el("dryPiano").textContent === "${lang === "en" ? "Dry sound" : "Sonido seco"}" &&
         el("savePiano").textContent === "${lang === "en" ? "Ready offline" : "Listo sin conexión"}" &&
         el("removePiano").textContent === "${lang === "en" ? "Free up space" : "Liberar espacio"}";
     `));
@@ -199,6 +238,7 @@ async function runChecks() {
   await send("Emulation.clearDeviceMetricsOverride");
   await pianoUI('el("language").value = "es"; el("language").dispatchEvent(new Event("change")); el("closeSettings").click()');
   check("...y queda guardada (solo esa)", JSON.stringify(c2["mipiano-samples-v1"]) === JSON.stringify(["/samples/salamander/C4.mp3"]), JSON.stringify(c2["mipiano-samples-v1"]));
+  if (bankProject) await pianoUI('select("stage")');
 
   // ---- 2. Sin conexi\u00f3n: se apaga el servidor ----
   await navigate("about:blank");
@@ -245,12 +285,33 @@ async function runChecks() {
     await evaluate("document.getElementById('play').click()");
   };
   await startMode("listen");
+  check("La mezcla elegida se recupera sin conexión", await pianoUI('return el("pianoResonance").checked && el("pianoRoom").checked && !el("dryPiano").disabled'));
+  if (bankProject) {
+    await waitFor(() => pianoUI('return el("pianoBank").value === "stage" && el("pianoProgress").value === 6'), "reabrir Stage sin red");
+    await pianoUI('el("listenAudio").click()');
+    await waitFor(() => pianoUI('return el("message").textContent === "Sonido de piano listo"'), "decodificar Stage sin red");
+    check("Stage suena sin descargar tras reabrir", await pianoUI('return el("pianoMemory").textContent.includes("0,00 MB.") && !el("pianoMemory").textContent.endsWith(" 0,00 MB.")'));
+    await pianoUI('el("listenAudio").click(); select("studio")');
+    await waitFor(() => pianoUI('return el("pianoProgress").value === 120'), "reabrir Studio");
+    await pianoUI('el("removePiano").click()');
+    await waitFor(async () => !(await cacheInfo())["mipiano-bank-studio-v1"].length, "liberar Studio");
+    check("Liberar Studio conserva Stage y el progreso", (await cacheInfo())["mipiano-bank-stage-v2"].length === 6 &&
+      await pianoUI('return Number(el("seek").value) > 0'));
+    await pianoUI('select("expressive")');
+  }
   await waitFor(() => pianoUI('return el("pianoProgress").value === 120'), "preferencia y caché tras cerrar sin conexión");
   await pianoUI('el("listenAudio").click()');
   await waitFor(() => pianoUI('return el("message").textContent === "Sonido de piano listo"'), "decodificar sin conexión");
   check("Expresivo sin conexión usa memoria sin descargar de nuevo", await pianoUI(`
     return el("pianoBank").value === "expressive" && el("pianoMemory").textContent.includes("0,00 MB.") &&
       !el("pianoMemory").textContent.endsWith(" 0,00 MB.");
+  `));
+  check("Alternar efectos no interrumpe Escuchar", await pianoUI(`
+    const label = el("playLabel").textContent;
+    el("dryPiano").click();
+    el("pianoRoom").click();
+    el("dryPiano").click();
+    return el("playLabel").textContent === label && el("listenAudio").getAttribute("aria-pressed") === "true";
   `));
   await pianoUI('el("listenAudio").click()');
   await waitFor(() => evaluate("Number(document.getElementById('seek').value) > 0"), "avanzar sin red");
@@ -437,6 +498,7 @@ try {
   check("Ejecuci\u00f3n de la verificaci\u00f3n", false, String(err?.message ?? err));
 } finally {
   await server?.close();
+  if (bankProject) rmSync(bankProject, { recursive: true, force: true });
   browser?.kill();
   await sleep(500);
   try { rmSync(profile, { recursive: true, force: true }); } catch { /* el navegador puede tardar en soltar el perfil */ }

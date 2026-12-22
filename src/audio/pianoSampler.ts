@@ -1,27 +1,6 @@
 import { msg } from "../i18n";
-import expressive from "./expressive.json";
-import lightSizes from "./lightSizes.json";
-/**
- * Piano de muestras (Salamander Grand Piano V3, Alexander Holm, CC BY 3.0:
- * https://creativecommons.org/licenses/by/3.0/). Las mismas 30 alturas para el
- * banco de Tone.js y las cuatro capas originales. Ver public/samples/salamander/.
- */
-
-export interface SampleSpec {
-  /** Nombre de archivo sin extensión: "A0", "C4", "Ds3", "Fs5"... */
-  name: string;
-  midi: number;
-}
-
-export const SAMPLE_SPECS: readonly SampleSpec[] = (() => {
-  const out: SampleSpec[] = [{ name: "A0", midi: 21 }];
-  const pitches: Array<[string, number]> = [["C", 0], ["Ds", 3], ["Fs", 6], ["A", 9]];
-  for (let oct = 1; oct <= 7; oct++) {
-    for (const [name, offset] of pitches) out.push({ name: `${name}${oct}`, midi: 12 * (oct + 1) + offset });
-  }
-  out.push({ name: "C8", midi: 108 });
-  return out.sort((a, b) => a.midi - b.midi);
-})();
+import { banks, byBank, defaultBank, indexPitches, manifests, type PianoBank, type PianoFile } from "./pianoCatalog";
+export { banks, type PianoBank, type PianoFile } from "./pianoCatalog";
 
 export interface PickedSample<T> {
   sample: T;
@@ -42,36 +21,41 @@ export function pickSample<T>(midi: number, available: ReadonlyMap<number, T>): 
 }
 
 export type PianoState = "idle" | "loading" | "ready" | "error";
-export type PianoBank = "light" | "expressive";
+const rows = byBank(p => indexPitches(banks[p.id]));
+const intensity = (velocity: number) => Math.min(127, Math.max(1, Math.round(velocity * 127)));
+const center = (s: PianoFile) => s.anchor ?? (s.min + s.max) / 2;
 
-const light = SAMPLE_SPECS.map(({ midi, name }) => ({
-  midi, path: name + ".mp3", bytes: lightSizes[name as keyof typeof lightSizes],
-}));
-export const banks = { light, expressive };
-export type PianoFile = { midi: number; path: string; bytes: number };
-export function bankOf(file: PianoFile): PianoBank {
-  return file.path.includes("/") ? "expressive" : "light";
+function closest(row: PianoFile[], velocity: number) {
+  const v = intensity(velocity);
+  return row.find(s => s.min <= v && v <= s.max) ??
+    row.reduce((a, b) => Math.abs(center(a) - v) <= Math.abs(center(b) - v) ? a : b);
 }
-type Strike = typeof expressive[number];
-// Intensidades de referencia del pasaje de prueba, en orden ascendente.
-const anchors: Record<number, number> = { 1: 20, 6: 50, 11: 85, 15: 120 };
-const strikes = new Map(SAMPLE_SPECS.map(({ midi }) => [midi, expressive.filter(s => s.midi === midi)]));
 
-// Interpolar la energía del ataque en dB conserva la dinámica grabada y evita
-// aplicar encima la curva del piano ligero al cambiar de timbre.
-function targetDb(row: Strike[], velocity: number): number {
-  const upper = row.findIndex(s => anchors[s.layer] >= velocity);
-  // Una pendiente suave conserva la respuesta en los extremos del teclado MIDI.
-  if (upper < 0) return row[row.length - 1].attackDb + (velocity - 120) * 0.1;
-  if (upper === 0) return row[0].attackDb + (velocity - 20) * 0.3;
-  const a = row[upper - 1], b = row[upper];
-  const t = (velocity - anchors[a.layer]) / (anchors[b.layer] - anchors[a.layer]);
-  return a.attackDb + t * (b.attackDb - a.attackDb);
+// Interpolar el ataque medido evita aplicar la dinámica dos veces.
+function sampleGain(row: PianoFile[], chosen: PianoFile, velocity: number) {
+  const gain = manifests[chosen.bank].gain;
+  if (chosen.attackDb === undefined) {
+    const vel = Math.min(1, Math.max(0.05, velocity));
+    return gain * (0.2 + 0.8 * vel ** 1.5);
+  }
+  const v = intensity(velocity);
+  const upper = row.findIndex(s => s.anchor! >= v);
+  let target: number;
+  if (upper <= 0) {
+    const edge = upper === 0 ? row[0] : row[row.length - 1];
+    target = edge.attackDb! + (v - edge.anchor!) * (upper === 0 ? 0.3 : 0.1);
+  } else {
+    const a = row[upper - 1], b = row[upper];
+    const t = (v - a.anchor!) / (b.anchor! - a.anchor!);
+    target = a.attackDb! + t * (b.attackDb! - a.attackDb!);
+  }
+  return gain * 10 ** (Math.min(10, target - chosen.attackDb) / 20);
 }
 
 export interface SamplerOptions {
   baseUrl: string;
   bank?: PianoBank;
+  fallbackBank?: () => PianoBank;
   fetchFn?: (url: string) => Promise<Response>;
   read?: (file: PianoFile) => Promise<ArrayBuffer>;
   cached?: (file: PianoFile) => boolean;
@@ -82,20 +66,11 @@ export interface SamplerOptions {
 export const SCREEN_VELOCITY = 0.75;
 export interface PianoNote { midi: number; velocity?: number; time: number; live?: boolean }
 
-function reference(midi: number) {
-  return light[Math.max(0, Math.min(29, Math.round((midi - 21) / 3)))];
-}
-
-function closest(row: Strike[], velocity: number) {
-  const v = Math.round(velocity * 127);
-  const distance = (s: Strike) => Math.abs(anchors[s.layer] - v);
-  return row.reduce((a, b) => distance(a) <= distance(b) ? a : b);
-}
-
 // Solo se conservan las próximas tomas distintas. El límite en bytes se aplica
 // a los búferes retenidos, no a las voces que aún estén terminando de sonar.
 const MEMORY_LIMIT = 48 * 1024 * 1024;
-export function upcoming(bank: PianoBank, notes: readonly PianoNote[], time: number, sampleRate: number) {
+export function upcoming(bank: PianoBank, notes: readonly PianoNote[], time: number, sampleRate: number,
+  targets?: Map<number, Set<number>>) {
   let lo = 0, hi = notes.length;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
@@ -109,15 +84,16 @@ export function upcoming(bank: PianoBank, notes: readonly PianoNote[], time: num
     // Cubrir primero cada altura del acorde y el acompañamiento cercano.
     // La intensidad real de una tecla MIDI solo se conoce al pulsarla.
     const until = notes[lo].time + 0.12;
-    const live = new Set<Strike[]>();
+    const live = new Set<PianoFile[]>();
     while (lo < end && notes[lo].time <= until && files.size < limit) {
       const note = notes[lo++];
-      const key = reference(note.midi);
-      if (bank === "light") {
-        files.add(key);
-        continue;
+      const row = rows[bank][note.midi];
+      if (!row) continue; // Vecinas fuera de 0–127 en la vista previa.
+      if (targets) {
+        const pitches = targets.get(row[0].midi) ?? new Set();
+        pitches.add(note.midi);
+        targets.set(row[0].midi, pitches);
       }
-      const row = strikes.get(key.midi)!;
       files.add(closest(row, note.velocity ?? SCREEN_VELOCITY));
       if (note.live) live.add(row);
     }
@@ -143,11 +119,13 @@ export class PianoSampler {
   private current: PianoState = "idle";
   private bank: PianoBank;
   private streaming = false;
+  private previous = defaultBank;
+  private readonly targets = new Map<number, Set<number>>();
 
   constructor(ctx: BaseAudioContext, opts: SamplerOptions) {
     this.ctx = ctx;
     this.opts = opts;
-    this.bank = opts.bank ?? "light";
+    this.bank = opts.bank ?? defaultBank;
   }
 
   get state() { return this.current; }
@@ -168,16 +146,16 @@ export class PianoSampler {
   prepare(bank: PianoBank, notes: readonly PianoNote[], time: number, retry = false) {
     this.streaming = true;
     if (retry || bank !== this.bank) this.failed.clear();
+    if (bank !== this.bank && banks[this.bank].some(s => this.buffers.has(s))) this.previous = this.bank;
+    const saved = this.opts.fallbackBank?.();
+    if (saved && saved !== bank) this.previous = saved;
     this.bank = bank;
-    const plan = upcoming(bank, notes, time, this.ctx.sampleRate);
+    this.targets.clear();
+    const plan = upcoming(bank, notes, time, this.ctx.sampleRate, this.targets);
     // Si se perdió la red, conservar en la ventana las alternativas que sí
     // pueden sonar aunque las notas originales ya se intentaran antes.
-    for (const file of plan) {
-      if (this.failed.has(file)) {
-        const alternative = this.alternative(file);
-        if (alternative && !plan.includes(alternative)) plan.push(alternative);
-      }
-    }
+    const missing = plan.filter(file => this.failed.has(file));
+    for (const file of missing) this.addAlternatives(file, plan);
     return this.schedule(plan);
   }
 
@@ -187,31 +165,33 @@ export class PianoSampler {
     if (!this.loading && this.queue.length) {
       if (!this.buffers.size) this.set("loading", msg("Cargando sonido de piano…"));
       this.loading = this.run().finally(() => { this.loading = null; });
+    } else if (!this.loading && this.current === "error" && plan.length && plan.every(s => this.buffers.has(s))) {
+      // Volver a un piano ya decodificado no inicia otra descarga.
+      this.set("ready", msg("Sonido de piano listo"));
     }
     return this.loading ?? Promise.resolve();
   }
 
   pick(midi: number, velocity = 0.8): (PickedSample<AudioBuffer> & { gain: number }) | null {
-    const key = reference(midi);
-    if (this.bank === "expressive") {
-      const row = strikes.get(key.midi)!;
+    for (const bank of new Set([this.bank, this.previous, defaultBank])) {
+      const row = rows[bank][midi];
+      if (!row) return null;
       const available = row.filter(s => this.buffers.has(s));
       if (available.length) {
         const chosen = closest(available, velocity);
-        const v = Math.min(127, Math.max(1, Math.round(velocity * 127)));
-        const correction = targetDb(row, v) - chosen.attackDb;
-        const gain = 0.21 * 10 ** (Math.min(10, correction) / 20);
-        return { sample: this.buffers.get(chosen)!, rate: 2 ** ((midi - key.midi) / 12), gain };
+        return {
+          sample: this.buffers.get(chosen)!, rate: 2 ** ((midi - chosen.midi) / 12),
+          gain: sampleGain(row, chosen, velocity),
+        };
       }
     }
-    const vel = Math.min(1, Math.max(0.05, velocity));
-    const gain = 0.5 * (0.2 + 0.8 * vel ** 1.5);
-    const buffer = this.buffers.get(key);
-    if (buffer) return { sample: buffer, rate: 2 ** ((midi - key.midi) / 12), gain };
-    if (this.bank === "expressive") return null;
-    const nearby = light.filter(s => this.buffers.has(s) && Math.abs(midi - s.midi) <= 3);
-    const pitch = pickSample(midi, new Map(nearby.map(s => [s.midi, this.buffers.get(s)!])));
-    return pitch && { ...pitch, gain };
+    // Última alternativa para un hueco aislado en el banco por defecto.
+    const nearby = banks[defaultBank].filter(s => this.buffers.has(s) && Math.abs(midi - s.midi) <= 3);
+    if (!nearby.length) return null;
+    const nearest = pickSample(midi, new Map(nearby.map(s => [s.midi, s])))!;
+    const row = rows[defaultBank][nearest.sample.midi];
+    const chosen = closest(row.filter(s => this.buffers.has(s)), velocity);
+    return { sample: this.buffers.get(chosen)!, rate: nearest.rate, gain: sampleGain(row, chosen, velocity) };
   }
 
   private async read(file: PianoFile) {
@@ -234,19 +214,31 @@ export class PianoSampler {
     this.opts.onMemory?.(this.memory);
   }
 
-  private alternative(file: PianoFile) {
-    if (!this.streaming || this.bank !== "expressive" || bankOf(file) === "light") return;
-    const row = strikes.get(file.midi)!;
-    const other = row.filter(s => !this.failed.has(s) && (this.buffers.has(s) || this.opts.cached?.(s)));
-    return other.length ? closest(other, anchors[(file as Strike).layer] / 127) : reference(file.midi);
+  private addAlternatives(file: PianoFile, plan: PianoFile[]) {
+    if (!this.streaming || file.bank !== this.bank) return;
+    const velocity = center(file) / 127;
+    // Las alturas de referencia de otro piano pueden ser distintas. Recuperar
+    // las teclas reales de la partitura, incluso si compartían una grabación.
+    for (const midi of this.targets.get(file.midi) ?? []) {
+      for (const bank of new Set([file.bank, this.previous, defaultBank])) {
+        const row = rows[bank][midi].filter(s => !this.failed.has(s));
+        const available = row.filter(s => this.buffers.has(s) || this.opts.cached?.(s));
+        const choices = available.length || bank === file.bank ? available : row;
+        if (!choices.length) continue;
+        const next = closest(choices, velocity);
+        if (!plan.includes(next)) plan.push(next);
+        break;
+      }
+    }
   }
 
   private fallback(file: PianoFile) {
-    const next = this.alternative(file);
-    if (!next || !this.wanted.some(s => s.midi === file.midi)) return;
-    if (strikes.get(file.midi)!.some(s => s !== file && (this.active.has(s) || this.queue.includes(s)))) return;
-    if (!this.failed.has(next) && !this.buffers.has(next) && !this.active.has(next) && !this.queue.includes(next)) {
-      this.queue.push(next);
+    if (!this.wanted.includes(file)) return;
+    if (rows[file.bank][file.midi].some(s => s !== file && (this.active.has(s) || this.queue.includes(s)))) return;
+    const extra: PianoFile[] = [];
+    this.addAlternatives(file, extra);
+    for (const next of extra) {
+      if (!this.buffers.has(next) && !this.active.has(next) && !this.queue.includes(next)) this.queue.push(next);
     }
   }
 
@@ -273,7 +265,12 @@ export class PianoSampler {
       this.set("error", msg("No se pudo cargar el sonido de piano{0}. Se usa el sonido básico.", why));
       return;
     }
-    const missing = this.wanted.filter(s => bankOf(s) === this.bank && !this.buffers.has(s)).length;
+    const selected = this.wanted.filter(s => s.bank === this.bank);
+    const missing = selected.filter(s => !this.buffers.has(s)).length;
+    if (missing && missing === selected.length) {
+      this.set("error", msg("Piano no disponible. Se usará el piano anterior o el sonido básico."));
+      return;
+    }
     if (this.current === "ready" && !missing) return;
     this.set("ready", missing === 0 ? msg("Sonido de piano listo") :
       missing === 1 ? msg("Sonido de piano listo (falta 1 muestra)") : msg("Sonido de piano listo (faltan {0} muestras)", missing));

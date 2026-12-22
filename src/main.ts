@@ -6,7 +6,7 @@ import { MIC_LOW, MIC_HIGH } from "./audio/pitch";
 import { micNotice, type MicDisplayState, type MicNotice } from "./micNotice";
 import { SongAudio } from "./audio/songAudio";
 import { isSampledPiano } from "./audio/synth";
-import { bankOf, SCREEN_VELOCITY } from "./audio/pianoSampler";
+import { SCREEN_VELOCITY } from "./audio/pianoSampler";
 import { bindPianoSettings, initialPiano, pianoFiles } from "./pianoSettings";
 import { fingeringGroups, generateTrackFingering, refreshTrackFingerings } from "./automaticFingering";
 import { demoSong, microphoneExercise } from "./demo";
@@ -176,13 +176,14 @@ const practiceSection = new PracticeSection(
   $<HTMLSelectElement>("practiceEnd"),
   rebuildEngine,
 );
-const pianoBaseUrl = `${import.meta.env.BASE_URL}samples/salamander/`;
+const pianoBaseUrl = `${import.meta.env.BASE_URL}samples/`;
 const files = pianoFiles(pianoBaseUrl);
 const pianoBank = initialPiano();
 const audio = new SongAudio({
   pianoBaseUrl, pianoBank,
+  fallbackBank: () => pianoSettings.fallback(),
   read: file => files.read(file),
-  cached: file => files.info[bankOf(file)].saved.has(file.path),
+  cached: file => files.info[file.bank].saved.has(file.path),
   onMemory: bytes => pianoSettings.memoryChanged(bytes),
   onPianoState: (state, message) => say(message, state === "ready" ? "ok" : "info"),
 });
@@ -342,6 +343,7 @@ function playable(n: NoteEvent, program: number, percussion: boolean): PlayableN
     midi: n.midi,
     time: n.time,
     duration: percussion ? n.duration : n.soundingDuration ?? n.duration,
+    pedal: n.pedal,
     velocity: n.velocity ?? 0.8,
     program,
     percussion,

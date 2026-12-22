@@ -37,12 +37,18 @@ for midi in range(21, 109, 3):
                         "-b:a", "160k", path], check=True)
         db, count = measure(path)
         frames += count
-        inventory.append(dict(midi=midi, layer=layer, path=path.relative_to(output.parent).as_posix(),
-                              bytes=path.stat().st_size, attackDb=db))
+        low, high, anchor = {1: (1, 35, 20), 6: (36, 67, 50), 11: (68, 102, 85), 15: (103, 127, 120)}[layer]
+        inventory.append(dict(midi=midi, layer=layer, path=path.relative_to(output.parent.parent).as_posix(),
+                              bytes=path.stat().st_size, attackDb=db, min=low, max=high, anchor=anchor))
     print(name, [s["attackDb"] for s in inventory[-4:]])
 
 if len({(s["midi"], s["layer"]) for s in inventory}) != 120 or len(set(output.glob("*.mp3"))) != 120:
     raise ValueError("Unexpected number of samples")
-Path("src/audio/expressive.json").write_text(
-    "[\n" + ",\n".join("  " + json.dumps(s) for s in inventory) + "\n]\n", encoding="utf8", newline="\n")
+manifest = Path("src/audio/expressive.json")
+metadata = json.loads(manifest.read_text(encoding="utf8"))
+del metadata["samples"]
+metadata["bytes"] = sum(s["bytes"] for s in inventory)
+rows = ",\n".join("    " + json.dumps(s, separators=(",", ":")) for s in inventory)
+manifest.write_text(json.dumps(metadata, indent=2, ensure_ascii=False)[:-2] + ',\n  "samples": [\n'
+                    + rows + "\n  ]\n}\n", encoding="utf8", newline="\n")
 print(sum(s["bytes"] for s in inventory), "bytes MP3,", frames * 8, "bytes PCM float stereo at 48 kHz")

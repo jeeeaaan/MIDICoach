@@ -13,7 +13,9 @@
     "verify:pwa": "node scripts/verify-pwa.mjs",
     "verify:upgrade": "npm run build && node scripts/verify-pwa.mjs && node scripts/verify-pwa.mjs --upgrade",
     "verify:practice": "npm run build && node scripts/verify-practice.mjs",
-    "verify:expression": "npm run build && node scripts/verify-practice.mjs --expression"
+    "verify:expression": "npm run build && node scripts/verify-practice.mjs --expression",
+    "verify:mix": "npm run build && node scripts/verify-practice.mjs --mix",
+    "verify:banks": "node scripts/verify-pwa.mjs --banks"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

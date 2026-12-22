@@ -57,19 +57,23 @@ Hoy usamos 30 MP3 de Tone.js que ocupan 2 012 677 bytes y representan una única
 
 El objetivo es añadir o sustituir un piano compatible mediante sus grabaciones, un archivo de configuración y una entrada en el catálogo, sin modificar el motor de audio.
 
-- [ ] Definir un manifiesto por banco con identificador estable, versión, nombre, autor, licencia, atribución, tamaño y ganancia de referencia. Para cada muestra, indicar archivo, nota MIDI de origen y rango de intensidad.
-- [ ] Adaptar Ligero y Expresivo al mismo formato. Conservar la selección guardada y reutilizar las muestras en caché cuando sigan vigentes.
-- [ ] Hacer que el motor consulte el manifiesto para elegir la grabación y ajustar su altura. Admitir distintas cantidades de notas y capas sin depender de los nombres de archivo de Salamander.
-- [ ] Generar el selector de **Ajustes → Sonido → Piano** desde el catálogo. Descargar, actualizar y eliminar cada banco por separado. Si un banco falla, conservar el último disponible y ofrecer el sonido de respaldo.
-- [ ] Documentar cómo registrar otro piano y validar antes de compilar los identificadores, rutas, rangos de intensidad, archivos y créditos.
+- [x] Definir un manifiesto por banco con identificador estable, versión, nombre, autor, licencia, atribución, tamaño y ganancia de referencia. Para cada muestra, indicar archivo, nota MIDI de origen y rango de intensidad.
+- [x] Adaptar Ligero y Expresivo al mismo formato. Conservar la selección guardada y reutilizar las muestras en caché cuando sigan vigentes.
+- [x] Hacer que el motor consulte el manifiesto para elegir la grabación y ajustar su altura. Admitir distintas cantidades de notas y capas sin depender de los nombres de archivo de Salamander.
+- [x] Generar el selector de **Ajustes → Sonido → Piano** desde el catálogo. Descargar, actualizar y eliminar cada banco por separado. Si un banco falla, conservar el último disponible y ofrecer el sonido de respaldo.
+- [x] Documentar cómo registrar otro piano y validar antes de compilar los identificadores, rutas, rangos de intensidad, archivos y créditos.
+
+**Verificación local** — `npm run verify:banks` compila una copia temporal con dos pianos adicionales de 120 y 6 muestras. En Edge se comprobó el cambio durante la práctica, la actualización de un solo banco, la reapertura sin red y la eliminación independiente. Consulta la [guía para registrar un piano](scripts/pianos.md).
 
 **Prueba de integración** — Registrar un banco de prueba de 120 muestras y otro con distinta distribución de notas y capas. Comprobar que basta con añadir los archivos y la configuración. Cambiar de banco durante la práctica, reabrir sin conexión y eliminar uno sin afectar al otro ni al progreso.
 
 ### 5.2. Resonancia, reverberación y mezcla
 
-- [ ] Evaluar por separado la resonancia con pedal y una reverberación de sala discreta. Comparar cada efecto activado y desactivado con el mismo pasaje y volumen. Incorporar solo los que mejoren la escucha sin ocultar ataques ni añadir retraso perceptible.
-- [ ] Si se usan grabaciones adicionales, verificar su permiso de redistribución, atribución y tamaño. Contabilizarlas aparte de las 120 muestras de piano.
-- [ ] Ofrecer una forma sencilla de volver al sonido seco. Mantener el clic del metrónomo fuera de los efectos y dejar margen de volumen para acordes densos, acompañamiento y batería.
+- [x] Evaluar por separado la resonancia con pedal y una reverberación de sala discreta. Comparar cada efecto activado y desactivado con el mismo pasaje y volumen. Incorporar solo los que mejoren la escucha sin ocultar ataques ni añadir retraso perceptible.
+- [x] Si se usan grabaciones adicionales, verificar su permiso de redistribución, atribución y tamaño. Contabilizarlas aparte de las 120 muestras de piano.
+- [x] Ofrecer una forma sencilla de volver al sonido seco. Mantener el clic del metrónomo fuera de los efectos y dejar margen de volumen para acordes densos, acompañamiento y batería.
+
+**Verificación local** — [Comparación de las cuatro mezclas](scripts/mezcla.md) con `npm run verify:mix` en Edge. Ambos efectos son opcionales y se generan en memoria, con cero grabaciones adicionales. Se mantiene el sonido seco inicial. Queda contrastar la escucha en auriculares y altavoces y comprobar la respuesta al tocar en el piano físico.
 
 **Prueba de uso** — Comparar con auriculares y altavoces una melodía lenta con pedal y un pasaje rápido con notas repetidas. Comprobar la claridad de cada ataque, el final de las notas y la separación entre piano y metrónomo.
 

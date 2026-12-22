@@ -283,7 +283,7 @@ describe("SongAudio: piano de muestras", () => {
       playedSamples.length = 0;
       audio.seek(0);
       for (let i = 0; i < 4; i++) audio.tick("running", i, ceiling, 0.75);
-      assert.deepEqual(playedSamples, [1, 6, 11, 15].map(layer => `/samples/expressive-v1/C4v${layer}.mp3`));
+      assert.deepEqual(playedSamples, [1, 6, 11, 15].map(layer => `/samples/salamander/expressive-v1/C4v${layer}.mp3`));
     }
     audio.disable();
   });
@@ -299,7 +299,7 @@ describe("SongAudio: piano de muestras", () => {
     await flush();
     a.preview(60);
     assert.equal(a.enabled, false);
-    assert.deepEqual(playedSamples, ["/samples/C4.mp3", "/samples/expressive-v1/C4v11.mp3"]);
+    assert.deepEqual(playedSamples, ["/samples/salamander/C4.mp3", "/samples/salamander/expressive-v1/C4v11.mp3"]);
     a.stopPreview();
     const before = stats.sources;
     a.playUser(piano(0));
@@ -321,7 +321,7 @@ describe("SongAudio: piano de muestras", () => {
     await flush();
     playedSamples.length = 0;
     for (const v of [1, 50, 85, 127]) a.playUser({ ...adapted, velocity: v / 127 });
-    assert.deepEqual(playedSamples, [1, 6, 11, 15].map(layer => `/samples/expressive-v1/C2v${layer}.mp3`));
+    assert.deepEqual(playedSamples, [1, 6, 11, 15].map(layer => `/samples/salamander/expressive-v1/C2v${layer}.mp3`));
     assert.equal(downloads, 4);
     assert.equal(adapted.velocity, 0.5);
     a.disable();
@@ -345,7 +345,7 @@ describe("SongAudio: piano de muestras", () => {
     a.tick("running", 1, null);
     a.setPianoBank("light");
     a.tick("running", 2, null);
-    assert.deepEqual(playedSamples, ["/samples/C4.mp3", "/samples/expressive-v1/C4v11.mp3", "/samples/C4.mp3"]);
+    assert.deepEqual(playedSamples, ["/samples/salamander/C4.mp3", "/samples/salamander/expressive-v1/C4v11.mp3", "/samples/salamander/C4.mp3"]);
     assert.equal(stats.contexts, 1);
     a.disable();
   });

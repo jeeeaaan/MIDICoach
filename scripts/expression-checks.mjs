@@ -60,6 +60,9 @@ export async function runExpressionChecks(frame, inventory, log) {
   };
 
   select("pianoBank", "expressive");
+  el("pianoResonance").click();
+  el("pianoRoom").click();
+  check(!el("dryPiano").disabled, "Activar la mezcla antes de crear el contexto de audio");
   // Do4 es la octava tecla blanca en la bienvenida (Do3–Do6).
   const canvas = el("stage");
   const rect = canvas.getBoundingClientRect();
@@ -117,8 +120,16 @@ export async function runExpressionChecks(frame, inventory, log) {
       check(!high.ended && !high.stops.length, "El límite anterior no interrumpe la grabación");
     }
     pedal(64);
+    if (!rhythm) {
+      el("dryPiano").click();
+      check(el("dryPiano").disabled && !high.stops.length, "Volver a seco no interrumpe la tecla ni el pedal");
+    }
     press(36, 0);
     press(40, 0);
+    if (!rhythm) {
+      el("pianoResonance").click();
+      el("pianoRoom").click();
+    }
     pedal(0, 1);
     check(!low.stops.length && !middle.stops.length, "El pedal de otro canal no corta las notas");
     pedal(63);

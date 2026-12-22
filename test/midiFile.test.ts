@@ -74,6 +74,8 @@ describe("parseMidi", () => {
     const song = parseMidi(m.toArray());
     assert.equal(song.durationSec, 2);
     assert.deepEqual(song.tracks[0].notes.map(n => [n.duration, n.soundingDuration]), [[0.5, 2], [0.25, 1]]);
+    assert.deepEqual(song.tracks[0].notes.map(n => n.pedal), [[[0.25, 2]], [[0, 1]]]);
+    assert.ok([...song.tracks[1].notes, ...song.percussion[0].notes].every(n => !n.pedal));
     assert.ok(song.tracks[1].notes.every(n => n.soundingDuration === undefined));
     assert.ok(song.percussion[0].notes.every(n => n.soundingDuration === undefined));
   });
@@ -100,6 +102,7 @@ describe("parseMidi", () => {
     assert.equal(notes.find(n => n.midi === 60)?.soundingDuration, 1.5);
     assert.equal(notes.find(n => n.midi === 64)?.duration, 2);
     assert.equal(notes.find(n => n.midi === 64)?.soundingDuration, undefined);
+    assert.deepEqual(notes.find(n => n.midi === 64)?.pedal, [[0, 1.5]]);
     assert.equal(notes.find(n => n.midi === 65)?.soundingDuration, 1.5);
     assert.equal(song.durationSec, 3.5);
   });

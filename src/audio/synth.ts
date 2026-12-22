@@ -1,5 +1,6 @@
 import type { PlayableNote } from "./backing";
 import type { PianoSampler } from "./pianoSampler";
+import { PianoEffects } from "./pianoEffects";
 
 interface Partial {
   type: OscillatorType;
@@ -191,6 +192,7 @@ type HoldableParam = AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioPa
 export class GmSynth {
   private readonly ctx: BaseAudioContext;
   private readonly master: GainNode;
+  readonly effects: PianoEffects;
   private readonly voices = new Set<Voice>();
   private noise: AudioBuffer | null = null;
   /** Destino de las voces nuevas: el master, o un nodo mudo durante el precalentamiento. */
@@ -212,6 +214,7 @@ export class GmSynth {
     limiter.curve = SOFT_CLIP;
     limiter.oversample = "2x";
     this.master = ctx.createGain();
+    this.effects = new PianoEffects(ctx, this.master);
     this.master.connect(compressor);
     compressor.connect(limiter);
     limiter.connect(ctx.destination);
@@ -317,6 +320,7 @@ export class GmSynth {
   /** Silencia todas las voces con un fundido corto para que no se oigan chasquidos. */
   stopAll(fadeSec = 0.06): void {
     for (const voice of this.voices) this.retire(voice, fadeSec);
+    this.effects.reset();
   }
 
   // ---- instrumentos con altura ----
@@ -338,6 +342,7 @@ export class GmSynth {
     src.playbackRate.value = rate;
     src.connect(gain);
     gain.connect(this.out);
+    if (this.out === this.master) this.effects.connect(gain, when, key?.channel, note.pedal);
     src.start(when);
     // La grabación tiene su propia caída natural. Nunca se repite en bucle.
     this.register({ start: when, gain, sources: [src], key }, key ? undefined : end + SAMPLE_RELEASE_SEC + 0.05);
@@ -386,6 +391,9 @@ export class GmSynth {
     filter.Q.value = 0.7;
     filter.connect(gain);
     gain.connect(this.out);
+    if (this.out === this.master && isSampledPiano(note.program)) {
+      this.effects.connect(gain, when, key?.channel, note.pedal);
+    }
 
     const sources: AudioScheduledSourceNode[] = [];
     const nyquist = this.ctx.sampleRate / 2;

@@ -1,15 +1,13 @@
-import { bankOf, banks, type PianoBank, type PianoFile } from "./pianoSampler";
-
-// También se usan en pwa/sw.template.js. Ligero conserva la caché del roadmap 3.
-export const cacheNames = { light: "mipiano-samples-v1", expressive: "mipiano-expressive-v1" };
+import { banks, byBank, cacheNames, cachePrefix, manifests, type PianoBank, type PianoFile } from "./pianoCatalog";
+export { cacheNames } from "./pianoCatalog";
 
 export type DownloadState = "idle" | "saving" | "paused" | "incomplete" | "storage" | "removing";
 function status() {
-  return { saved: new Set<string>(), downloaded: 0, state: "idle" as DownloadState, revision: 0 };
+  return { outdated: false, saved: new Set<string>(), downloaded: 0, state: "idle" as DownloadState, revision: 0 };
 }
 
 export class PianoFiles {
-  readonly info = { light: status(), expressive: status() };
+  readonly info = byBank(status);
   private readonly pending = new Map<string, Promise<ArrayBuffer>>();
   private readonly base: string;
   private readonly storage?: CacheStorage;
@@ -22,6 +20,25 @@ export class PianoFiles {
     this.network = (url, options) => network(url, options);
   }
 
+  // Una versión nueva puede cambiar incluso las rutas. Solo se purga la
+  // instalación de esta base y nunca antes de completar la actualización.
+  private async older(bank: PianoBank, remove: boolean) {
+    if (!this.storage) return false;
+    const prefix = cachePrefix(bank);
+    for (const name of await this.storage.keys()) {
+      if (!name.startsWith(prefix)) continue;
+      const version = name.slice(prefix.length);
+      if (!/^\d+$/.test(version) || Number(version) >= manifests[bank].version) continue;
+      const cache = await this.storage.open(name);
+      for (const request of await cache.keys()) {
+        if (!request.url.startsWith(this.base)) continue;
+        if (!remove) return true;
+        await cache.delete(request.url);
+      }
+    }
+    return false;
+  }
+
   async inspect(bank: PianoBank) {
     const info = this.info[bank];
     if (info.state === "removing" || info.state === "saving") return;
@@ -30,7 +47,9 @@ export class PianoFiles {
       const cache = await this.storage?.open(cacheNames[bank]);
       if (!cache) throw new Error();
       const keys = new Set((await cache.keys()).map(r => r.url));
+      const outdated = await this.older(bank, false);
       if (revision !== info.revision) return;
+      info.outdated = outdated;
       for (const file of banks[bank]) {
         if (keys.has(this.base + file.path)) info.saved.add(file.path);
         else if (!this.pending.has(file.path)) info.saved.delete(file.path);
@@ -53,7 +72,7 @@ export class PianoFiles {
   }
 
   private async obtain(file: PianoFile): Promise<ArrayBuffer> {
-    const bank = bankOf(file);
+    const bank = file.bank;
     const info = this.info[bank];
     const url = this.base + file.path;
     let cache: Cache | undefined;
@@ -118,7 +137,18 @@ export class PianoFiles {
       }
     };
     await Promise.all([worker(), worker()]);
-    if (info.state === "saving" && revision === info.revision) info.state = info.saved.size === banks[bank].length ? "idle" : "incomplete";
+    if (info.state === "saving" && revision === info.revision) {
+      if (info.saved.size !== banks[bank].length) info.state = "incomplete";
+      else {
+        try {
+          await this.older(bank, true);
+          info.outdated = false;
+          info.state = "idle";
+        } catch {
+          info.state = "storage";
+        }
+      }
+    }
     this.onChange();
   }
 
@@ -132,6 +162,8 @@ export class PianoFiles {
       await Promise.allSettled(files.map(file => this.pending.get(file.path)));
       const cache = await this.storage?.open(cacheNames[bank]);
       if (!cache) throw new Error();
+      await this.older(bank, true);
+      info.outdated = false;
       // No borrar otras aplicaciones o instalaciones con distinto BASE_URL.
       for (const file of files) {
         await cache.delete(this.base + file.path);

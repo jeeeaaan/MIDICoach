@@ -71,24 +71,29 @@ function pedalTimeline(data: Uint8Array) {
   });
   // Resolver cada Note Off por posición absoluta. Un salto o una vuelta A–B
   // no dependen de haber reproducido previamente la bajada del pedal.
-  return (channel: number, off: number) => {
+  return (channel: number, start: number, off: number) => {
     const edges = intervals[channel];
     let lo = 0, hi = edges.length;
     while (lo < hi) {
       const mid = (lo + hi) >>> 1;
-      if (edges[mid] <= off) lo = mid + 1;
+      if (edges[mid] <= start) lo = mid + 1;
       else hi = mid;
     }
-    return lo % 2 ? edges[lo] : off;
+    const spans: [number, number][] = [];
+    for (let i = lo - lo % 2; i < edges.length && edges[i] <= off; i += 2) {
+      const from = Math.max(start, edges[i]);
+      if (edges[i + 1] > from) spans.push([from, edges[i + 1]]);
+    }
+    return spans;
   };
 }
 
 /** Lee un archivo MIDI (RF-01) y extrae notas, tiempos (s) y duraciones (s) por pista. */
 export function parseMidi(data: ArrayBuffer | Uint8Array, fileName = ""): ParsedSong {
   let midi: MidiType;
-  let releaseAt: ReturnType<typeof pedalTimeline>;
+  let pedalAt: ReturnType<typeof pedalTimeline>;
   try {
-    releaseAt = pedalTimeline(data instanceof Uint8Array ? data : new Uint8Array(data));
+    pedalAt = pedalTimeline(data instanceof Uint8Array ? data : new Uint8Array(data));
     midi = new Midi(data);
   } catch {
     throw new MidiParseError(
@@ -121,7 +126,12 @@ export function parseMidi(data: ArrayBuffer | Uint8Array, fileName = ""): Parsed
           midi: n.midi, time: n.time, duration: n.duration, velocity: n.velocity, track: index,
         };
         const off = n.ticks + n.durationTicks;
-        const release = isDrums ? off : releaseAt(t.channel, off);
+        const spans = isDrums ? [] : pedalAt(t.channel, n.ticks, off);
+        if (spans.length) {
+          note.pedal = spans.map(([from, to]) =>
+            [header.ticksToSeconds(from) - note.time, header.ticksToSeconds(to) - note.time]);
+        }
+        const release = spans.at(-1)?.[1] ?? off;
         if (release > off) {
           const end = header.ticksToSeconds(release);
           note.soundingDuration = end - note.time;

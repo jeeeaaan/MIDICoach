@@ -11,6 +11,8 @@ export interface NoteEvent {
   duration: number;
   /** Solo para reproducir el archivo con CC64. La duración visual sigue siendo la de la tecla. */
   soundingDuration?: number;
+  /** Intervalos de CC64 en segundos desde el ataque, para la resonancia del archivo. */
+  pedal?: [number, number][];
   velocity?: number;
   /** Índice de la pista de origen (opcional, útil para la interfaz). */
   track?: number;

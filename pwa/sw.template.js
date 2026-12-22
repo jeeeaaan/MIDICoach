@@ -1,5 +1,5 @@
 /* Service worker de MIDICoach. Plantilla: el plugin de Vite (pwa/swPlugin.ts) rellena la
- * versión y la lista de precaché (las dos constantes de abajo) al compilar. No se sirve tal cual.
+ * versión, el precaché y las rutas del catálogo al compilar. No se sirve tal cual.
  *
  * Todas las rutas son relativas al alcance (scope) del service worker, así que funciona
  * con cualquier `base` de Vite (raíz del dominio o subcarpeta) sin cambiar nada.
@@ -18,12 +18,10 @@ const PRECACHE = __PRECACHE__;
 
 const APP_CACHE_PREFIX = "mipiano-app-";
 const APP_CACHE = APP_CACHE_PREFIX + VERSION;
-const SAMPLES_CACHE = "mipiano-samples-v1";
-const EXPRESSIVE_CACHE = "mipiano-expressive-v1";
-const SAMPLES_PATH = "samples/salamander/";
 const NAVIGATION_TIMEOUT_MS = 4000;
 
 const scopeUrl = (path) => new URL(path, self.registration.scope).href;
+const samples = new Map(__SAMPLES__.map(([path, cache]) => [scopeUrl(path), cache]));
 const precacheUrls = () => new Set(PRECACHE.map(scopeUrl));
 
 self.addEventListener("install", (event) => {
@@ -64,11 +62,10 @@ self.addEventListener("fetch", (event) => {
 
   if (req.mode === "navigate") {
     event.respondWith(navigate(req));
-  } else if (url.href.startsWith(scopeUrl(SAMPLES_PATH))) {
+  } else if (samples.has(url.origin + url.pathname)) {
     // El gestor de descargas valida el tamaño y escribe por sí mismo en Cache Storage.
     if (req.headers?.get("X-MIDICoach-Sample")) return;
-    const expressive = url.href.startsWith(scopeUrl(SAMPLES_PATH + "expressive-v1/"));
-    event.respondWith(cacheFirst(expressive ? EXPRESSIVE_CACHE : SAMPLES_CACHE, req));
+    event.respondWith(cacheFirst(samples.get(url.origin + url.pathname), req));
   } else if (precacheUrls().has(url.origin + url.pathname)) {
     event.respondWith(cacheFirst(APP_CACHE, req));
   }
