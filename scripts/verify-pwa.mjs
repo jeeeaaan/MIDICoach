@@ -199,6 +199,26 @@ async function runChecks() {
     await pianoUI('return el("pianoNotice").textContent + " · " + el("pianoSaved").textContent'));
   const partial = (await cacheInfo())["mipiano-expressive-v1"];
   check("Pausar conserva la parte descargada", partial.length >= 4 && partial.length < 120);
+  // Provocar el error de cuota en las escrituras de MP3 del perfil temporal.
+  // No llenar el disco ni modificar las cuotas reales del navegador.
+  await pianoUI(`
+    const put = Cache.prototype.put;
+    window.restoreCachePut = () => { Cache.prototype.put = put; delete window.restoreCachePut; };
+    Cache.prototype.put = function (url, response) {
+      if (String(url).endsWith(".mp3")) return Promise.reject(new DOMException("full", "QuotaExceededError"));
+      return put.call(this, url, response);
+    };
+    el("savePiano").click();
+  `);
+  try {
+    await waitFor(() => pianoUI('return el("savePiano").textContent === "Reintentar"'), "aviso de falta de espacio");
+    const quotaFiles = (await cacheInfo())["mipiano-expressive-v1"];
+    check("La cuota agotada conserva las muestras anteriores y ofrece reintentar", await pianoUI(
+      'return !el("savePiano").disabled && el("pianoNotice").textContent.includes("almacenamiento")') &&
+      partial.every(path => quotaFiles.includes(path)));
+  } finally {
+    await evaluate("window.restoreCachePut()");
+  }
   await pianoUI('el("savePiano").click()');
   await waitFor(() => pianoUI('return el("pianoProgress").value === 120'), "banco expresivo completo");
   const complete = await cacheInfo();
@@ -223,12 +243,23 @@ async function runChecks() {
     await pianoUI('select("expressive")');
   }
   await pianoUI('el("settingsBtn").click()');
-  for (const [width, height, lang] of [[320, 680, "es"], [740, 360, "en"]]) {
+  for (const [width, height] of [[320, 680], [740, 360]]) for (const lang of ["es", "en"]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
     check("Los controles de piano caben en " + lang + " a " + width + " × " + height, await pianoUI(`
       el("language").value = "${lang}";
       el("language").dispatchEvent(new Event("change"));
+      const controls = ["audio", "volume", "pianoBank", "pianoResonance", "pianoRoom", "dryPiano",
+        "savePiano", "removePiano", "metronome", "metronomeVolume"];
       return !el("settings").hidden && el("settings").scrollWidth <= el("settings").clientWidth &&
+        controls.every(id => {
+          const control = el(id).closest(".toggle") ?? el(id);
+          control.scrollIntoView({block: "center", behavior: "instant"});
+          const r = control.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth &&
+            control.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        }) &&
+        el("pianoRoom").parentElement.textContent.trim() === "${lang === "en" ? "Room reverb" : "Reverberación de sala"}" &&
+        el("pianoResonance").parentElement.textContent.trim() === "${lang === "en" ? "Pedal resonance" : "Resonancia con pedal"}" &&
         el("pianoBank").selectedOptions[0].textContent.includes("${lang === "en" ? "Expressive" : "Expresivo"}") &&
         el("dryPiano").textContent === "${lang === "en" ? "Dry sound" : "Sonido seco"}" &&
         el("savePiano").textContent === "${lang === "en" ? "Ready offline" : "Listo sin conexión"}" &&

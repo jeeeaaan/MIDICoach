@@ -180,13 +180,26 @@ export async function verifyUpgrade({ root, send, evaluate, navigate, waitFor, c
     const beforeReload = await exportBackup();
     check("Antes de recargar se mantienen el error y el acorde pendiente",
       beforeReload.sessions[0].wrong === 1 && beforeReload.points[0].value.time === 1);
+    // Una preferencia distinta al valor inicial permite detectar si se perdió.
+    const language = value => ui(`el("language").value = "${value}";
+      el("language").dispatchEvent(new Event("change", { bubbles: true }))`);
+    if (fromThird) await language("en");
     await server.close();
     server = null;
     await navigate(origin + "/");
-    check("La nueva versión abre sin red en español y conserva las 61 teclas",
+    if (fromThird) {
+      check("La actualización conserva el idioma inglés sin conexión",
+        await ui('return el("language").value === "en" && document.documentElement.lang === "en" && el("dryPiano").textContent === "Dry sound"'));
+      await language("es");
+    }
+    check("La nueva versión funciona sin red en español y conserva las 61 teclas",
       await ui('return el("language").value === "es" && el("keys").value === "61" && el("pianoBank").value === "light"'));
     check("La actualización conserva la muestra del banco Ligero sin red",
-      await evaluate("fetch('/samples/salamander/C4.mp3').then(r => r.arrayBuffer()).then(b => b.byteLength === 78718)"));
+      await evaluate(`(async () => {
+        const bytes = await (await fetch('/samples/salamander/C4.mp3')).arrayBuffer();
+        const sample = await new OfflineAudioContext(2, 128, 48000).decodeAudioData(bytes.slice(0));
+        return bytes.byteLength === 78718 && sample.duration > 1 && sample.getChannelData(0).some(x => Math.abs(x) > 0.001);
+      })()`));
     await dataPanel();
     check("La actualización conserva todos los datos anteriores sin inventar métricas",
       equivalent(beforeReload, await exportBackup()));

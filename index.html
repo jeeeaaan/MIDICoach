@@ -17,6 +17,12 @@
       <span id="offline" class="hint" role="status" hidden>Sin conexión</span>
 
       <div class="group tools">
+        <button id="homeBtn" class="btn ghost" type="button" aria-label="Inicio" title="Inicio" hidden>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10L12 3l9 7v11h-6v-7H9v7H3z"/>
+          </svg>
+          <span class="tool-label">&nbsp;Inicio</span>
+        </button>
         <button id="libraryBtn" class="btn ghost" type="button" title="Biblioteca e historial" aria-label="Biblioteca e historial" aria-haspopup="dialog">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
             <path d="M4 4v16M9 4v16M14 5l5 15M3 20h18"/>
@@ -202,6 +208,67 @@
       <button id="clearHistory" class="btn ghost" type="button" hidden>Borrar todo el historial</button>
     </dialog>
     <div id="message" class="message" role="status" aria-live="polite" hidden></div>
+
+    <main id="homeView" class="start-view" aria-labelledby="homeTitle" hidden>
+      <h2 id="homeTitle" tabindex="-1">¿Cómo quieres practicar?</h2>
+      <div class="format-choices">
+        <button id="chooseMidi" class="btn format-choice" type="button">
+          <svg width="84" height="56" viewBox="0 0 84 56" fill="currentColor" aria-hidden="true">
+            <rect x="7" y="19" width="9" height="15" rx="3"/>
+            <rect x="31" y="9" width="9" height="18" rx="3"/>
+            <rect x="55" y="0" width="9" height="13" rx="3"/>
+            <path d="M6 38h72v16H6z" fill="#e8ecf5"/>
+            <path d="M18 38v16m12-16v16m12-16v16m12-16v16m12-16v16" stroke="#151b29"/>
+            <path d="M18 38v10m12-10v10m24-10v10m12-10v10" stroke="#151b29" stroke-width="6"/>
+          </svg>
+          <strong>MIDI · Notas descendentes</strong>
+          <span>Sigue las notas hasta el teclado y toca cuando lleguen.</span>
+        </button>
+        <button id="chooseScore" class="btn format-choice" type="button">
+          <svg width="84" height="56" viewBox="0 0 84 56" fill="currentColor" aria-hidden="true">
+            <path d="M2 12h80M2 20h80M2 28h80M2 36h80M2 44h80" stroke="#93a0ba"/>
+            <path d="M26 39V11l36-8v28" fill="none" stroke="currentColor" stroke-width="3"/>
+            <path d="M25 10l38-9v7l-38 9z"/>
+            <ellipse cx="20" cy="40" rx="8" ry="5" transform="rotate(-20 20 40)"/>
+            <ellipse cx="56" cy="32" rx="8" ry="5" transform="rotate(-20 56 32)"/>
+          </svg>
+          <strong>MusicXML / MXL · Partitura</strong>
+          <span>Lee una partitura de piano y ajusta el tamaño de las notas.</span>
+        </button>
+      </div>
+      <button id="homeDemo" class="btn ghost" type="button">Probar una canción</button>
+    </main>
+
+    <main id="scoreView" class="start-view" aria-labelledby="scoreTitle" hidden>
+      <div class="score-header">
+        <h2 id="scoreTitle" tabindex="-1"><span id="scorePrompt">Partitura</span><span id="scoreName" hidden></span></h2>
+        <p id="scoreIntro">Abre una partitura de piano en formato .musicxml, .xml o .mxl (hasta 8 MiB). El archivo se procesa en tu dispositivo.</p>
+        <input id="scoreFile" type="file" accept=".musicxml,.xml,.mxl" hidden />
+        <button id="openScore" class="btn primary" type="button">Elegir partitura</button>
+        <button id="scoreBack" class="btn ghost" type="button">← Volver a Inicio</button>
+        <div class="score-tools" id="scoreSummary" hidden>
+          <button class="btn ghost" id="scoreInfo" type="button" aria-expanded="false" aria-controls="scoreMetadata">Detalles</button>
+          <div class="score-zoom" role="group" aria-label="Zoom de la partitura">
+            <button class="btn" id="scoreSmaller" type="button" aria-label="Reducir">−</button>
+            <output id="scoreScale" aria-live="polite"></output>
+            <button class="btn" id="scoreLarger" type="button" aria-label="Ampliar">+</button>
+            <button class="btn ghost" id="scoreFit" type="button">Ajustar al ancho</button>
+          </div>
+        </div>
+      </div>
+      <p id="scoreStatus" role="status" aria-atomic="true"></p>
+      <div id="scoreMetadata" hidden>
+        <p id="scoreDetails"></p>
+        <p id="scoreTempo"></p>
+      </div>
+      <div id="scoreNotice" role="status" aria-live="polite" hidden>
+        <span id="scoreFeedback"></span>
+        <button id="scoreRetry" class="btn" type="button" hidden>Reintentar</button>
+      </div>
+      <div id="scoreViewport" tabindex="0" role="region" aria-label="Lectura de la partitura" hidden>
+        <div id="scorePaper"></div>
+      </div>
+    </main>
 
     <section id="micBar" class="mic-bar" aria-label="Micrófono" hidden>
       <div class="mic-summary">
@@ -468,7 +535,7 @@
       <article class="help-body">
         <div class="help-head">
           <h2 id="helpTitle" tabindex="-1">Ayuda</h2>
-          <a id="helpBack" class="btn primary" href="#">← Volver a la práctica</a>
+          <a id="helpBack" class="btn primary" href="#"><span>← Volver a la práctica</span><span hidden>← Volver</span></a>
         </div>
         <p class="help-note">Al abrir la ayuda se pausa la canción. Al volver, pulsa <em>Reanudar</em> para seguir donde te quedaste.</p>
 

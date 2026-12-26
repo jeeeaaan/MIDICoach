@@ -10,7 +10,10 @@ export async function runPracticeChecks(frame, filename, log) {
   const until = async (predicate, message) => {
     const end = Date.now() + 8000;
     while (!predicate()) {
-      if (Date.now() >= end) throw new Error(message);
+      if (Date.now() >= end) {
+        const state = ["state", "expected", "done", "errors", "lastKey", "message"].map(id => el(id)?.textContent);
+        throw new Error([message, frame.contentDocument.visibilityState, ...state].join(" · "));
+      }
       await new Promise(resolve => setTimeout(resolve, 30));
     }
   };

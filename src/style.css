@@ -84,6 +84,7 @@ body {
 }
 
 .btn:focus-visible,
+.start-view h2:focus-visible,
 select:focus-visible,
 .chip:focus-within {
   outline: 2px solid var(--accent);
@@ -685,6 +686,140 @@ input[type="range"] {
 
 .practice-options-body select {
   max-width: 100%;
+}
+
+.start-view {
+  width: min(100%, 760px);
+  margin: auto;
+  padding: 28px 16px;
+  text-align: center;
+}
+
+.start-view h2 {
+  margin: 0 0 24px;
+  color: #f5e6c9;
+  font: 500 clamp(1.65rem, 4vw, 2.2rem)/1.15 Georgia, serif;
+}
+
+.format-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.format-choice {
+  flex-direction: column;
+  gap: 10px;
+  padding: 30px 16px;
+  background: var(--panel);
+  border-radius: 14px;
+}
+
+.format-choice svg { color: var(--accent); margin-bottom: 10px; }
+#chooseScore svg { color: #f5e6c9; }
+.format-choice strong { font-size: 17px; }
+.format-choice span, .start-view p {
+  max-width: 32ch;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.start-view p {
+  max-width: 52ch;
+  margin: 18px auto;
+  overflow-wrap: anywhere;
+}
+
+.start-view .btn { min-height: 44px; }
+#scoreStatus[data-state="error"] { color: #ffa59f; }
+#scoreBack { margin-left: 6px; }
+#scoreView.has-score {
+  width: min(100%, 1340px);
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  margin: 0 auto;
+}
+.has-score .score-header, .score-tools, .score-zoom, #scoreNotice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.has-score #scoreTitle {
+  margin: 0;
+  flex: 1 1 200px;
+  text-align: left;
+  font-size: clamp(1.25rem, 3vw, 1.7rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.has-score #scoreTitle:focus-visible {
+  outline: none;
+  box-shadow: inset 3px 0 var(--accent);
+  padding-inline: 10px;
+}
+.score-tools { flex: 0 0 auto; }
+@media (max-width: 960px) and (min-height: 501px), (max-width: 739px) {
+  .score-tools { flex-basis: 100%; }
+}
+.has-score #scoreStatus { margin: 0; max-width: none; }
+#scoreStatus[data-state="selected"] {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+#scoreScale { min-width: 56px; font-variant-numeric: tabular-nums; }
+#scoreSmaller, #scoreLarger { width: 44px; font-size: 20px; }
+#scoreInfo[aria-expanded="true"] { color: var(--accent); }
+#scoreMetadata p { margin: 4px auto; max-width: none; font-size: 14px; }
+#scoreNotice { justify-content: center; padding: 12px; }
+#scoreViewport {
+  flex: 1 0 150px;
+  overflow: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  border-radius: 10px;
+  background: #fffdf6;
+  color: #18191b;
+  color-scheme: light;
+  text-align: left;
+  scrollbar-gutter: stable;
+}
+#scoreViewport:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#scorePaper svg { display: block; }
+@media (max-width: 620px), (max-height: 500px) {
+  #scoreView.has-score { padding: 6px 8px; gap: 5px; }
+  .has-score .btn { padding-inline: 8px; font-size: 14px; }
+  .has-score .score-header, .score-zoom, .score-tools { gap: 4px; }
+  .has-score #scoreTitle { flex-basis: 112px; min-width: 0; }
+  .has-score #scoreBack { margin: 0; }
+}
+@media (max-width: 420px) {
+  .has-score #scoreTitle { flex-basis: 100%; text-align: center; margin-block: 4px; }
+  .has-score .btn { padding-inline: 6px; font-size: 13px; }
+  #scoreScale { min-width: 44px; font-size: 13px; }
+}
+
+@media (max-width: 620px) {
+  .format-choices { grid-template-columns: 1fr; gap: 12px; }
+  .format-choice { padding: 20px 12px; }
+  .format-choice svg { height: 42px; margin: 0; }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .start-view { padding-block: 12px; }
+  .start-view h2, .format-choices { margin-bottom: 12px; }
+  .format-choice { padding-block: 14px; }
+  .format-choice svg { display: none; }
 }
 
 .stage {

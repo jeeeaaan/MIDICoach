@@ -12,6 +12,7 @@ import { fingeringGroups, generateTrackFingering, refreshTrackFingerings } from 
 import { demoSong, microphoneExercise } from "./demo";
 import { previewRepetitions } from "./fingeringRepetitions";
 import { setupFullscreen } from "./fullscreen";
+import { setupNavigation } from "./navigation";
 import {
   DEMO_FINGERING_KEY,
   fingeringStorageKey,
@@ -91,8 +92,6 @@ const els = {
   micTolerance: $<HTMLSelectElement>("micTolerance"),
   settingsBtn: $<HTMLButtonElement>("settingsBtn"),
   settings: $("settings"),
-  help: $("help"),
-  practiceViews: [$("songView"), $("stageView"), $("panelView")],
   adapt: $("adapt"),
   audio: $<HTMLInputElement>("audio"),
   audioLabel: $("audioLabel"),
@@ -523,6 +522,7 @@ els.calibrate.addEventListener("click", () => {
     if (s === "running" || s === "waiting") engine.pause();
   }
   calibration = { step: "low", low: 0 };
+  navigation.showMidi();
   setSettingsOpen(false);
   els.calibrate.textContent = msg("Cancelar calibración");
   say(msg("Calibración: pulsa en tu piano la tecla MÁS GRAVE (la de más a la izquierda)."), "info");
@@ -806,6 +806,7 @@ async function openFile(file: File): Promise<boolean> {
     if (request !== songRequest) return false;
     const parsed = parseMidi(data, file.name);
     loadSong(parsed, midiFingeringKey(data), { data, fileName: file.name });
+    navigation.showMidi();
     say(msg("Cargado: {0}.", parsed.name), "ok");
     return true;
   } catch (err) {
@@ -846,10 +847,11 @@ $("clearSection").addEventListener("click", () => {
   rebuildEngine();
   els.play.focus();
 });
-els.demo.addEventListener("click", () => {
+function showDemo() {
   songRequest++;
   loadSong(demoSong(), DEMO_FINGERING_KEY);
-});
+}
+els.demo.addEventListener("click", showDemo);
 
 // ---------- Opciones de práctica ----------
 
@@ -1158,7 +1160,7 @@ function practicePress(practice: PracticeEngine, midi: number, source: PracticeI
 let lastKey: number | null = null;
 const heldKeys = new Map<number, Set<number>>();
 function noteOn(midi: number, source: "midi" | "screen", timestamp: number, channel: number, velocity = SCREEN_VELOCITY): void {
-  if (document.hidden || helpOpen) return;
+  if (document.hidden || !navigation.inMidi()) return;
   const channels = heldKeys.get(midi) ?? new Set<number>();
   if (channels.has(channel)) audio.releaseKey(channel, midi);
   channels.add(channel);
@@ -1222,7 +1224,7 @@ async function refreshMicDevices(): Promise<void> {
     }
     const selected = micLost ?? mic.deviceId;
     if (Array.from(els.micDevice.options).some(option => option.value === selected)) els.micDevice.value = selected;
-    if (micInfo.state === "disconnected" && micLost !== null && inputs.some(d => !micLost || d.deviceId === micLost)) {
+    if (navigation.inMidi() && micInfo.state === "disconnected" && micLost !== null && inputs.some(d => !micLost || d.deviceId === micLost)) {
       switchMic(micLost);
     }
   } catch {
@@ -1279,7 +1281,7 @@ function setMicStatus(state: MicDisplayState, message: string): void {
 }
 
 function playMicNotes(midis: readonly number[]): void {
-  if (inputMode !== "mic" || calibration || !(engine instanceof PracticeEngine)) return;
+  if (!navigation.inMidi() || inputMode !== "mic" || calibration || !(engine instanceof PracticeEngine)) return;
   const group = engine.acceptingGroup();
   if (!group) return;
   const now = performance.now();
@@ -1400,6 +1402,7 @@ function setInputMode(next: InputMode): void {
 els.inputMode.addEventListener("change", () => {
   setInputMode(els.inputMode.value === "mic" ? "mic" : "midi");
   if (inputMode === "mic") {
+    navigation.showMidi();
     setSettingsOpen(false);
     els.micOptions.focus();
   }
@@ -1447,7 +1450,9 @@ let lastSelectedDevice: string | null = null;
 const midiInput = new MidiInput({
   onNoteOn: (midi, velocity, timestamp, channel) => noteOn(midi, "midi", timestamp, channel, velocity / 127),
   onNoteOff: noteOff,
-  onSustain: (channel, down) => audio.setSustain(channel, down),
+  onSustain: (channel, down) => {
+    if (!document.hidden && navigation.inMidi()) audio.setSustain(channel, down);
+  },
   onStatus: (text, kind) => {
     say(text, kind);
     els.connect.textContent = kind === "ok" ? msg("Piano conectado") : msg("Conectar piano");
@@ -1576,7 +1581,7 @@ function togglePlay(): void {
 }
 
 window.addEventListener("keydown", (e) => {
-  if (e.code === "Space" && e.target === document.body && !helpOpen) {
+  if (e.code === "Space" && e.target === document.body && navigation.inMidi()) {
     e.preventDefault();
     togglePlay();
   }
@@ -1608,76 +1613,60 @@ window.addEventListener("keydown", (e) => {
   if (!els.settings.hidden) {
     setSettingsOpen(false);
     els.settingsBtn.focus();
-  } else if (!helpOpen && !els.micSettings.hidden && !mic.calibrating) {
+  } else if (navigation.inMidi() && !els.micSettings.hidden && !mic.calibrating) {
     openMicSettings(false);
     els.micOptions.focus();
-  } else if (!helpOpen && !practiceOptions.hidden) {
+  } else if (navigation.inMidi() && !practiceOptions.hidden) {
     setOptionsOpen(false);
     practiceOptionsTitle.focus();
   }
 });
 
-/** La ayuda es otra vista de la misma página (#ayuda...): la práctica sigue en memoria, en pausa. */
-let helpOpen = false;
-function syncView(): void {
-  const wantHelp = location.hash.startsWith("#ayuda");
-  const returning = helpOpen && !wantHelp;
-  if (wantHelp && !helpOpen) {
+function pauseSession(): void {
+  audio.stopPreview();
+  audio.disconnectInput();
+  activePointers.clear();
+  heldKeys.clear();
+  pressed.clear();
+  wrongUntil.clear();
+  if (engine) {
+    engine.pause();
+    audio.tick("paused", engine.getSnapshot().time, null, mode === "practice" ? practiceRate : 1);
+  }
+}
+
+const navigation = setupNavigation({
+  showDemo,
+  leaveMidi() {
+    songRequest++;
     fullscreen.leave();
-    audio.stopPreview();
-    audio.disconnectInput();
-    setSettingsOpen(false);
+    pauseSession();
     if (!mic.calibrating) openMicSettings(false);
     if (calibration) {
       endCalibration();
       say(msg("Calibración cancelada."), "info");
     }
-    if (engine) {
-      const s = engine.getSnapshot().state;
-      if (s === "running" || s === "waiting") engine.pause();
+    updatePanel(engine?.getSnapshot() ?? null);
+  },
+  onChange(view) {
+    setSettingsOpen(false);
+    els.micBar.hidden = inputMode !== "mic" || view !== "midi";
+    if (inputMode === "mic" && (view === "inicio" || view === "partitura")) {
+      // Al regresar se reconecta explícitamente, sin capturar sonido en Inicio.
+      micLost ??= mic.deviceId;
+      deviceQuery++;
+      mic.stop();
+      els.micRetry.hidden = false;
     }
-    pressed.clear();
-  }
-  helpOpen = wantHelp;
-  els.help.hidden = !wantHelp;
-  for (const v of els.practiceViews) v.hidden = wantHelp;
-  if (wantHelp) {
-    const section = location.hash === "#ayuda" ? null : document.getElementById(location.hash.slice(1));
-    if (section instanceof HTMLDetailsElement && els.help.contains(section)) {
-      section.open = true;
-      section.querySelector("summary")?.focus({ preventScroll: true });
-      section.scrollIntoView({ block: "start" });
-    } else {
-      els.help.scrollTop = 0;
-      $("helpTitle").focus({ preventScroll: true });
-    }
-  } else if (returning) {
-    const target = !els.micBar.hidden && !els.micRetry.hidden ? els.micRetry
-      : song && !els.play.disabled ? els.play : $("helpLink");
-    target.focus({ preventScroll: true });
-    target.scrollIntoView({ block: "nearest" });
-  }
-}
-window.addEventListener("hashchange", syncView);
-document.addEventListener("click", (event) => {
-  const link = event.target instanceof Element ? event.target.closest("a") : null;
-  if (link?.hash.startsWith("#ayuda") && link.hash === location.hash) syncView();
+  },
+  midiFocus() {
+    if (!els.micBar.hidden && !els.micRetry.hidden) return els.micRetry;
+    return song && !els.play.disabled ? els.play : $("openMidi");
+  },
 });
-syncView();
 
-// Al ocultar la pestaña se pausa para no perder el compás.
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) {
-    audio.stopPreview();
-    audio.disconnectInput();
-    heldKeys.clear();
-    pressed.clear();
-  }
-  if (document.hidden && engine) {
-    const s = engine.getSnapshot().state;
-    if (s === "running" || s === "waiting") engine.pause();
-    audio.tick("paused", engine.getSnapshot().time, null, mode === "practice" ? practiceRate : 1);
-  }
+  if (document.hidden) pauseSession();
 });
 
 // ---------- Progreso y errores (RF-08) ----------
@@ -1937,6 +1926,7 @@ function refreshEditor(current: ParsedSong) {
 language.addEventListener("change", () => {
   const saved = setLanguage(language.value === "en" ? "en" : "es", true);
   renderPage();
+  navigation.renderLanguage();
   pianoSettings.render();
   renderKeysSelect();
   renderSongInfo();
@@ -1987,6 +1977,8 @@ function syncAudio(snap: EngineSnapshot): void {
 }
 
 function frame(now: number): void {
+  requestAnimationFrame(frame);
+  if (!navigation.inMidi()) return;
   engine?.update();
   const snap = engine?.getSnapshot() ?? null;
   if (snap) syncAudio(snap);
@@ -1995,7 +1987,6 @@ function frame(now: number): void {
   const visibleFingerings = mode === "practice" && (editingNote || els.showFingering.checked) ? fingerings : null;
   stage.render(snap, pressed, wrongUntil, now, visibleFingerings, editingNote);
   updatePanel(snap);
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 

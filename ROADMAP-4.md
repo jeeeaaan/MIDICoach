@@ -79,10 +79,14 @@ El objetivo es añadir o sustituir un piano compatible mediante sus grabaciones,
 
 ## Verificación antes de publicar
 
-- [ ] Ejecutar pruebas unitarias, comprobación de tipos, compilación y verificaciones de práctica, PWA y actualización. Cubrir límites de las capas, muestras ausentes, notas repetidas, pedal y liberación de voces.
-- [ ] Actualizar desde el roadmap 3 con el banco ligero en caché. Confirmar que siguen disponibles el audio sin conexión, la biblioteca, la digitación, el historial, el idioma y los puntos de continuación.
-- [ ] Registrar para ambos bancos el tamaño real, el tiempo hasta la primera nota, la memoria máxima decodificada y los cortes de audio durante una práctica larga. Comparar en ordenador y teléfono físico, con caché vacía y llena.
-- [ ] Probar el piano físico de 61 teclas y el pedal. Revisar las alturas originales, transpuestas y omitidas en todos los tamaños de teclado admitidos.
-- [ ] Revisar los controles de sonido en español e inglés, en vertical y horizontal. Confirmar la recuperación tras una descarga interrumpida o falta de espacio.
+[Resultados, mediciones y pasos para repetir la verificación](scripts/verificacion-roadmap-4.md).
+
+- [x] Ejecutar pruebas unitarias, comprobación de tipos, compilación y verificaciones de práctica, PWA y actualización. Cubrir límites de las capas, muestras ausentes, notas repetidas, pedal y liberación de voces.
+- [x] Actualizar desde el roadmap 3 con el banco ligero en caché. Confirmar que siguen disponibles el audio sin conexión, la biblioteca, la digitación, el historial, el idioma y los puntos de continuación.
+- [x] Registrar en ordenador el tamaño real, el tiempo hasta la primera nota, la memoria máxima de muestras retenidas y los cortes de la señal en una práctica larga con ambos bancos y caché vacía y llena.
+- [x] Revisar con MIDI simulado las alturas originales, transpuestas y omitidas en los seis tamaños de teclado admitidos.
+- [x] Revisar los controles de sonido en español e inglés, en vertical y horizontal en Edge con dimensiones móviles. Confirmar la recuperación tras una descarga interrumpida o falta de espacio simulada.
+- [ ] Repetir la medición en un teléfono físico, comparar con el ordenador y revisar la salida real con auriculares y altavoces.
+- [ ] Probar el piano físico de 61 teclas con su pedal, incluyendo intensidad, acordes, repeticiones, transposición y desconexión.
 
 La decisión de ofrecer ocho capas u otros modelos de piano queda para después de comparar los resultados de Ligero y Expresivo.

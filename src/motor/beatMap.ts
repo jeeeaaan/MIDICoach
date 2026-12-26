@@ -1,6 +1,8 @@
 interface Meter {
   ticks: number;
   timeSignature: number[];
+  /** Pulsos que faltan al comienzo de una anacrusa. */
+  beatOffset?: number;
 }
 
 interface Tempo {
@@ -9,6 +11,8 @@ interface Tempo {
 }
 
 interface Segment {
+  ticks: number;
+  secondsPerTick: number;
   time: number;
   seconds: number;
   beat: number;
@@ -27,14 +31,14 @@ export class BeatMap {
   private readonly segments: Segment[] = [];
 
   constructor(ppq: number, tempos: readonly Tempo[], meters: readonly Meter[]) {
-    const changes = new Map<number, { bpm?: number; signature?: number[] }>([[0, {}]]);
+    const changes = new Map<number, { bpm?: number; signature?: number[]; beatOffset?: number }>([[0, {}]]);
     for (const { ticks, bpm } of tempos) {
       if (Number.isFinite(bpm) && bpm > 0) changes.set(ticks, { ...changes.get(ticks), bpm });
     }
-    for (const { ticks, timeSignature } of meters) {
+    for (const { ticks, timeSignature, beatOffset } of meters) {
       const [n, d] = timeSignature;
       if (Number.isInteger(n) && n > 0 && Number.isInteger(d) && d > 0) {
-        changes.set(ticks, { ...changes.get(ticks), signature: timeSignature });
+        changes.set(ticks, { ...changes.get(ticks), signature: timeSignature, beatOffset });
       }
     }
     let bpm = 120;
@@ -49,13 +53,26 @@ export class BeatMap {
       if (change.bpm) bpm = change.bpm;
       if (change.signature) {
         [numerator, denominator] = change.signature;
-        barStart = ticks;
+        barStart = ticks - (change.beatOffset ?? 0) * ppq * 4 / denominator;
       }
       this.segments.push({
+        ticks, secondsPerTick: 60 / bpm / ppq,
         time, seconds: 60 / bpm * 4 / denominator, numerator,
         beat: (ticks - barStart) / ppq * denominator / 4,
       });
     }
+  }
+
+  /** Usa los mismos cambios de tempo que el metrónomo para ambos extremos de cada nota. */
+  secondsAtTick(ticks: number) {
+    let lo = 0, hi = this.segments.length;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.segments[mid].ticks <= ticks) lo = mid;
+      else hi = mid;
+    }
+    const s = this.segments[lo];
+    return s.time + (ticks - s.ticks) * s.secondsPerTick;
   }
 
   private indexAt(time: number) {

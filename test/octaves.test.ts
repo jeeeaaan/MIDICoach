@@ -110,6 +110,30 @@ describe("adaptNotesToRange", () => {
 });
 
 describe("presets de teclado", () => {
+  for (const { keys, range } of KEYBOARD_PRESETS) {
+    it(`${keys} teclas conserva los extremos, ambas transposiciones y las notas omitidas con pedal`, () => {
+      const { lo, hi } = range;
+      const input: NoteEvent[] = [
+        n(lo, 0), n(hi, 1),
+        n(lo - 1, 2, 1), n(lo + 2, 3, 1),
+        n(hi - 2, 4, 2), n(hi + 1, 5, 2),
+        n(lo - 1, 6, 3), n(lo, 7, 3), n(hi, 8, 3), n(hi + 1, 9, 3),
+      ].map(note => ({ ...note, velocity: 0.7, soundingDuration: 1, pedal: [[0.1, 1]] }));
+      const original = structuredClone(input);
+      const { notes, omitted } = adaptNotesToRange(input, range);
+      assert.deepEqual(notes.map(note => note.midi), [lo, hi, lo + 11, lo + 14, hi - 14, hi - 11, lo, hi]);
+      assert.deepEqual(notes.map(note => note.originalMidi ?? note.midi),
+        [lo, hi, lo - 1, lo + 2, hi - 2, hi + 1, lo, hi]);
+      assert.deepEqual(omitted, [original[6], original[9]]);
+      for (const note of notes) {
+        assert.deepEqual(note.pedal, [[0.1, 1]]);
+        assert.equal(note.soundingDuration, 1);
+        assert.equal(note.velocity, 0.7);
+      }
+      assert.deepEqual(input, original);
+    });
+  }
+
   it("cada preset tiene exactamente el número de teclas indicado", () => {
     for (const p of KEYBOARD_PRESETS) assert.equal(p.range.hi - p.range.lo + 1, p.keys);
     assert.deepEqual(presetForKeys(61)?.range, K61);
