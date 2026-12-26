@@ -21,14 +21,17 @@ export function practiceTime(ms: number) {
   return seconds < 60 ? seconds + " s" : Math.floor(seconds / 60) + " min " + seconds % 60 + " s";
 }
 
-export function sessionDetails({ progress: p }: Session) {
+export function sessionDetails({ progress: p, songId }: Session) {
   if (!p) return msg("Tiempo y condiciones de práctica desconocidos");
   const tracks = p.tracks.map(i => i + 1).join(", ");
   const section = p.section ? "A–B " + decimal(p.section.from) + "–" + decimal(p.section.to) + " s" : "";
+  const visits = p.section?.visits;
   const input = p.input ? inputs[p.input] : p.rhythm ? msg("Sin pulsaciones") : msg("Entrada desconocida");
   return [
     practiceTime(p.elapsedMs), p.mode === "rhythm" ? msg("Ritmo") : msg("A tu ritmo"), section,
-    (p.tracks.length === 1 ? msg("Pista ") : msg("Pistas ")) + tracks,
+    visits && msg("Compases del recorrido {0}–{1}", visits[0] + 1, visits[1] + 1),
+    songId.startsWith("score-") ? msg("MusicXML · Voces {0}", tracks) :
+      (p.tracks.length === 1 ? msg("Pista ") : msg("Pistas ")) + tracks,
     p.rate ? msg("{0} %", p.rate * 100) : msg("Velocidad variable"), input + (p.tolerance ? " ±" + p.tolerance + " cents" : ""),
     p.range ? describeRange(p.range) : msg("Rango variable"), p.countIn && msg("Con cuenta de entrada"),
     p.rhythm && rhythmSummary(p.rhythm),

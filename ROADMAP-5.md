@@ -2,7 +2,7 @@
 
 **Objetivo** — Abrir una partitura MusicXML o MXL y practicarla directamente en MIDICoach. Al entrar, cada persona podrá elegir entre las notas descendentes de MIDI y la lectura de una partitura. Ambas experiencias compartirán el piano, el sonido y los controles de práctica del [roadmap 4](ROADMAP-4.md).
 
-**Estado** — Hitos 1 a 3 implementados en desarrollo. Los hitos 4 a 6 están pendientes. El alcance inicial es piano solo, con uno o dos pentagramas. Quedan para ciclos posteriores la edición de partituras, la lectura de PDF o fotos, la conversión de MIDI a partitura y las obras orquestales.
+**Estado** — Los seis hitos están implementados en la versión de prueba. Falta validar el rendimiento y el uso sin conexión en un teléfono físico y practicar con un piano real de 61 teclas y pedal antes de habilitar el acceso público. El alcance inicial es piano solo, con uno o dos pentagramas. Quedan para ciclos posteriores la edición de partituras, la lectura de PDF o fotos, la conversión de MIDI a partitura y las obras orquestales.
 
 ## 1. Elección en Inicio y pantalla de partitura
 
@@ -11,7 +11,7 @@
 - [x] Separar la [navegación](src/navigation.ts) del estado de la sesión en [main.ts](src/main.ts). Al volver a Inicio, detener el reloj y las voces activas. Cancelar la selección de archivo conservará la obra actual.
 - [x] Preparar los estados de selección, carga, error y retorno. Mantener la nueva entrada en desarrollo hasta que permita abrir y visualizar una partitura. Incluir textos en español e inglés, foco visible y navegación por teclado.
 
-**Acceso local** — Ejecuta `npm run dev`, elige **MusicXML / MXL · Partitura** y abre [Dos vueltas](examples/piano.mxl). La pantalla muestra la partitura y permite ajustar el zoom. **Detalles** muestra pentagramas, compases, ataques, duración y tempo inicial. La compilación de producción sigue abriendo MIDI mientras se completa la práctica con partituras y la verificación previa a la publicación.
+**Acceso local** — Ejecuta `npm run dev`, elige **MusicXML / MXL · Partitura** y abre [Dos vueltas](examples/piano.mxl). Pulsa **Iniciar** para practicar o elige **Escuchar**. **Detalles** muestra pentagramas, compases, ataques, duración y tempo inicial. La compilación de producción sigue abriendo MIDI hasta completar la verificación previa a la publicación.
 
 **Verificación automática** — `npm run verify:navigation` prueba la navegación en desarrollo con un piano MIDI simulado de 61 teclas y pedal, en español e inglés. `npm run verify:practice` comprueba el flujo MIDI de producción. Quedan pendientes las pruebas con piano y teléfono físicos.
 
@@ -67,36 +67,80 @@ El [control de lectura](src/scoreViewer.ts) permite ampliar o reducir entre 60 %
 
 ## 4. Práctica sincronizada y seguimiento visual
 
-- [ ] Conectar la secuencia al [motor de práctica](src/motor/engine.ts), [Escuchar](src/motor/listen.ts) y Ritmo. Usar el mismo reloj para audio, cursor, teclado y notas descendentes. Evitar que el visor reproduzca audio por separado.
-- [ ] En Practicar, resaltar las notas pendientes, indicar aciertos parciales y esperar el acorde completo. En Ritmo y Escuchar, avanzar según el reloj. Seguir los cambios de sistema sin ocultar el compás activo.
-- [ ] Ofrecer **Partitura**, **Notas descendentes** y **Ambas** para obras MusicXML. Abrir en Partitura y conservar posición, velocidad, aciertos y estado de pausa al cambiar de vista.
-- [ ] Reutilizar la adaptación al rango del teclado. Mantener la escritura original, señalar las octavas desplazadas y notas omitidas, y pedir solo las teclas practicables. En Escuchar, reproducir las alturas originales.
-- [ ] Sincronizar pausa, reanudación, reinicio, búsqueda y finalización. Al saltar, cancelar las voces anteriores y ubicar el cursor en la aparición correcta del compás.
+- [x] Conectar la secuencia al [motor de práctica](src/motor/engine.ts), [Escuchar](src/motor/listen.ts) y Ritmo. Usar el mismo reloj para audio, cursor, teclado y notas descendentes. Evitar que el visor reproduzca audio por separado.
+- [x] En Practicar, resaltar las notas pendientes, indicar aciertos parciales y esperar el acorde completo. En Ritmo y Escuchar, avanzar según el reloj. Seguir los cambios de sistema sin ocultar el compás activo.
+- [x] Ofrecer **Partitura**, **Notas descendentes** y **Ambas** para obras MusicXML. Abrir en Partitura y conservar posición, velocidad, aciertos y estado de pausa al cambiar de vista.
+- [x] Reutilizar la adaptación al rango del teclado. Mantener la escritura original, señalar las octavas desplazadas y notas omitidas, y pedir solo las teclas practicables. En Escuchar, reproducir las alturas originales.
+- [x] Sincronizar pausa, reanudación, reinicio, búsqueda y finalización. Al saltar, cancelar las voces anteriores y ubicar el cursor en la aparición correcta del compás.
+
+### Lectura y práctica
+
+La partitura se abre con todos los pentagramas seleccionados y el teclado debajo. El [seguimiento](src/musicxml/follow.ts) usa el tiempo y los aciertos del motor. El cursor avanza por ataques y compases. El indicador de pasada distingue las repeticiones sin duplicar la escritura. Una ligadura se toca una vez y en Escuchar se ilumina cada tramo según su duración.
+
+En **Practicar** a tu ritmo, las notas pendientes aparecen en naranja y los aciertos en verde. Puedes tocar las teclas del acorde una a una, pausar y cambiar la vista sin perder las que ya acertaste. La práctica MIDI mantiene su ventana habitual de 150 ms. En **Ritmo** y **Escuchar** se resaltan en azul las notas que suenan. El contorno violeta indica una transposición por octavas y el rojo señala una nota fuera de rango. Escuchar conserva las alturas del archivo.
+
+Guarda el archivo en **Biblioteca** para reabrirlo sin conexión. La práctica se recupera en pausa desde el acorde pendiente. Al reabrir, vuelve a tocar el acorde completo.
+
+`npm run verify:navigation` comprueba en Edge el acorde parcial con MIDI simulado y eventos táctiles, la pausa, las tres vistas, la adaptación a 61 teclas, el desplazamiento entre sistemas, la búsqueda en la segunda pasada, las ligaduras y el avance de Ritmo. Las pruebas con piano y teléfono físicos siguen pendientes.
 
 **Prueba de uso** — Con una entrada MIDI simulada de 61 teclas, tocar parte de un acorde, cambiar de vista y completarlo. Verificar que la práctica avanza una sola vez. Repetir con el teclado visual y comprobar en Escuchar que la segunda pasada de una repetición sigue la escritura correcta.
 
 ## 5. Digitación, manos y práctica por compases
 
-- [ ] Leer las digitaciones del 1 al 5 y vincularlas a cada nota del acorde. Dar prioridad a la edición manual, después a la indicación del archivo y finalmente a la sugerencia automática si está activada. Permitir restaurar la indicación original.
-- [ ] Reutilizar [digitación](src/fingering.ts) en las tres vistas. Conservar las correcciones al cambiar de rango o repetir un pasaje. Mantener intacto el archivo de origen.
-- [ ] Permitir practicar ambas manos o una sola y controlar el acompañamiento de la otra. Proponer la separación por pentagrama cuando sea adecuada y permitir corregirla. Si la mano es ambigua, ofrecer selección por pentagrama o voz.
-- [ ] Seleccionar un compás o tramo desde la partitura, repetirlo y conectarlo con [secciones](src/practiceSection.ts), historial y repaso de errores. Distinguir anacrusas, números de compás repetidos y distintas pasadas.
+- [x] Leer las digitaciones del 1 al 5 y vincularlas a cada nota del acorde. Dar prioridad a la edición manual, después a la indicación del archivo y finalmente a la sugerencia automática si está activada. Permitir restaurar la indicación original.
+- [x] Reutilizar [digitación](src/fingering.ts) en las tres vistas. Conservar las correcciones al cambiar de rango o repetir un pasaje. Mantener intacto el archivo de origen.
+- [x] Permitir practicar ambas manos o una sola y controlar el acompañamiento de la otra. Proponer la separación por pentagrama cuando sea adecuada y permitir corregirla. Si la mano es ambigua, ofrecer selección por pentagrama o voz.
+- [x] Seleccionar un compás o tramo desde la partitura, repetirlo y conectarlo con [secciones](src/practiceSection.ts), historial y repaso de errores. Distinguir anacrusas, números de compás repetidos y distintas pasadas.
+
+### Cómo practicar una partitura
+
+- En **Opciones → Digitación → Editar digitación**, toca una cabeza de nota o su número, elige una nota descendente o usa la lista. La corrección se aplica a todas las pasadas del mismo símbolo. **Sin asignar** oculta el dedo y **Restaurar indicación original** quita la edición. Si el archivo indica varios dedos para un ataque, se muestra el primero válido. Las sugerencias se generan a petición.
+- En **Opciones → Manos y voces**, revisa las manos propuestas, elige una mano o marca voces individuales. Con dos pentagramas se propone derecha arriba e izquierda abajo. Con uno solo puedes asignar cada voz. Activa el sonido y **Acompañar con las otras voces** para escuchar la parte que no practicas.
+- Pulsa **Elegir compases** y toca el primer y el último compás. Para practicar uno solo, tócalo dos veces. En **Tramo A–B** elige la pasada y si quieres repetir. La primera cifra de cada opción identifica su posición en el recorrido. Los límites incluyen los silencios iniciales y finales. Si no hay ataques practicables, cambia el tramo o las voces.
+- El historial registra la obra, las voces y las posiciones del recorrido. **Practicar este tramo** abre los compases que corresponden al repaso sugerido. La [sesión de partitura](src/musicxml/practice.ts) recupera las correcciones y la asignación de manos del navegador.
+
+`npm test` incluye [pruebas de digitación, voces, compases e historial](test/scorePractice.test.ts). `npm run verify:navigation` realiza el ejercicio de **Dos vueltas** en Edge, con MIDI simulado y controles de pantalla. Las pruebas con piano y teléfono físicos siguen pendientes.
 
 **Prueba de uso** — Corregir un dedo dentro de un acorde, practicar dos compases con la izquierda y escuchar la derecha. Repetir el tramo y volver a ambas manos. Confirmar la corrección en las tres vistas y restaurar el dedo del archivo.
 
 ## 6. Biblioteca, uso sin conexión y móviles
 
-- [ ] Ampliar [biblioteca](src/libraryStore.ts) y [copias de seguridad](src/backup.ts) con formato, archivo original y datos de práctica. Reconocer registros antiguos como MIDI y conservar sus identificadores, historial y digitaciones. Validar también los archivos restaurados.
-- [ ] Identificar el formato en la lista y abrir cada obra en su pantalla. Recuperar vista, posición, tramo, selección de manos y correcciones tras cerrar la aplicación.
-- [ ] Preparar el visor, fuentes y dependencias locales para uso sin conexión mediante el [service worker](pwa/sw.template.js). Indicar cuándo están disponibles y permitir reintentar una descarga incompleta. Comprobar que la ruta MIDI sigue funcionando sin cargar el visor.
-- [ ] Medir carga, memoria y fluidez con una obra larga en escritorio y teléfono. Revisar orientación vertical y horizontal, controles táctiles, seguimiento del cursor y espacio para el teclado. Liberar los recursos del visor al cambiar de obra.
+- [x] Ampliar [biblioteca](src/libraryStore.ts) y [copias de seguridad](src/backup.ts) con formato, archivo original y datos de práctica. Reconocer registros antiguos como MIDI y conservar sus identificadores, historial y digitaciones. Validar también los archivos restaurados.
+- [x] Identificar el formato en la lista y abrir cada obra en su pantalla. Recuperar vista, posición, tramo, selección de manos y correcciones tras cerrar la aplicación.
+- [x] Preparar el visor, fuentes y dependencias locales para uso sin conexión mediante el [service worker](pwa/sw.template.js). Indicar cuándo están disponibles y permitir reintentar una descarga incompleta. Comprobar que la ruta MIDI sigue funcionando sin cargar el visor.
+- [x] Medir carga, memoria y fluidez en escritorio y con emulación móvil. Revisar ambas orientaciones, los controles táctiles, el seguimiento del cursor, el teclado y la liberación del dibujo.
+- [ ] Repetir las mediciones de la obra larga en un teléfono físico, en vertical y horizontal.
+
+### Biblioteca y recuperación
+
+Ejecuta `npm run build:scores` y `npm run preview:scores`. Con red, entra en **Partitura** y espera **Visor disponible sin conexión**. El [plugin de Vite](pwa/swPlugin.ts) identifica los módulos del visor y los importadores. El service worker los descarga al abrir Partitura. **Reintentar** recupera los que faltan. MIDI conserva su instalación independiente. El audio de piano requiere sus propias muestras.
+
+**Biblioteca → Guardar partitura actual** conserva los bytes originales en IndexedDB. El identificador se calcula sobre el XML descomprimido, de modo que el mismo XML y su MXL comparten práctica. Se conserva la primera copia guardada. Los [ajustes de partitura](src/musicxml/settings.ts), la digitación y el punto de continuación se guardan en el navegador. Reabrir la obra recupera la vista, las manos por voz, el acompañamiento, el tramo, la velocidad y la posición de práctica o escucha. En Escuchar se guarda periódicamente y al pausar o salir.
+
+La biblioteca interpreta los registros sin formato como MIDI. Los respaldos MIDI conservan la versión 1. Los mixtos usan versión 2 y requieren una versión de MIDICoach con partituras. La importación vuelve a leer cada archivo y comprueba la identidad, los límites y la correspondencia de los datos de práctica antes de ofrecer la combinación. Los datos de obras sin copia en biblioteca requieren volver a abrir el original.
+
+### Comprobación y rendimiento
+
+`npm run verify:scores` usa [Edge en un perfil temporal](scripts/score-checks.mjs), actualiza desde `bc543f9` y verifica una biblioteca mixta. Detiene el servidor, comprueba el aviso y el reintento, vuelve a detenerlo y recupera el MXL en la segunda pasada. Restaura el respaldo tras vaciar IndexedDB y el almacenamiento local del perfil de prueba, conservando la caché de la PWA.
+
+Tres ejecuciones locales con 99 compases escritos, a partir de **Dos vueltas**, dieron los siguientes intervalos. La carga incluye la importación y el primer dibujo. La memoria mide el aumento del heap de JavaScript tras la recolección de basura. La fluidez se midió durante 1,5 s de escucha.
+
+| Entorno en Edge | Carga | Memoria JS adicional | Cuadros/s |
+| --- | ---: | ---: | ---: |
+| Escritorio 1280 × 800 | 641–1478 ms | 10,1–10,2 MiB | 19–60 |
+| Vertical emulado 360 × 740 | 682–1025 ms | 11,4 MiB | 60–61 |
+| Horizontal emulado 740 × 360 | 644–974 ms | 10,2 MiB | 60–61 |
+
+El resultado de escritorio varió entre ejecuciones. El ensayo comprueba que el compás activo y el teclado siguen visibles en sus respectivas áreas, que el zoom responde al tacto y que al salir desaparecen el SVG y sus etiquetas. Estas cifras dependen del equipo y de la carga del sistema. La emulación usa la CPU y la memoria del escritorio.
 
 **Prueba de uso** — Actualizar una instalación con MIDI guardados. Añadir un MXL, corregir un dedo, cerrar y abrir sin red. Reanudar la práctica, exportar una copia y restaurarla en un perfil vacío. Comparar obras, progreso y digitaciones de ambos formatos.
 
 ## Verificación antes de publicar
 
-- [ ] Ejecutar `npm test`, `npm run typecheck` y `npm run build`. Incluir pruebas del importador, correspondencia entre escritura y reproducción, límites de archivos y compatibilidad de copias.
-- [ ] Añadir una prueba de navegador reproducible para los tres formatos, las tres vistas, los modos de práctica y los errores de carga. Verificar español e inglés.
-- [ ] Ejecutar `npm run verify:practice`, `npm run verify:expression`, `npm run verify:mix`, `npm run verify:pwa` y `npm run verify:upgrade`. Incluir una actualización desde el roadmap 4 con datos guardados.
+- [x] Ejecutar `npm test`, `npm run typecheck` y `npm run build`. Incluir pruebas del importador, correspondencia entre escritura y reproducción, límites de archivos y compatibilidad de copias.
+- [x] Añadir una prueba de navegador reproducible para los tres formatos, las tres vistas, los modos de práctica y los errores de carga. Verificar español e inglés.
+- [x] Ejecutar `npm run verify:practice`, `npm run verify:expression`, `npm run verify:mix`, `npm run verify:pwa` y `npm run verify:upgrade`. Incluir una actualización desde el roadmap 4 con datos guardados mediante `npm run verify:scores`.
 - [ ] Probar con piano físico de 61 teclas y pedal, y con teléfono real en ambas orientaciones y sin conexión. Registrar por separado las pruebas simuladas y las físicas pendientes.
-- [ ] Documentar formatos compatibles, límites, licencias, resultados y problemas conocidos antes de habilitar el acceso público.
+- [x] Documentar formatos compatibles, límites, licencias, resultados y problemas conocidos antes de habilitar el acceso público.
+
+**Resultados locales** — Pasaron 320 pruebas unitarias y las comprobaciones en Edge de navegación y partituras (78), práctica MIDI (156), expresión (44), mezcla (32), PWA estándar (76), actualización desde el roadmap 2 (19) y actualización desde el roadmap 4 con partituras (23). El último ensayo con 99 compases dio 60 cuadros/s en las tres dimensiones. Antes de publicar, falta comprobar si la variación de escritorio se reproduce en otros equipos y completar las pruebas físicas.

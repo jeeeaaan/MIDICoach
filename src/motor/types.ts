@@ -68,11 +68,13 @@ export interface EngineSnapshot {
 }
 
 export interface EngineOptions {
+  /** Límites de la partitura en segundos. Incluyen los silencios y el acompañamiento. */
+  passage?: { from: number; to: number };
   /** Avanzar y evaluar por pulso sin detenerse ante cada grupo. */
   rhythm?: boolean;
   /** Tolerancia para agrupar notas del archivo en un mismo acorde (ms). Por defecto 30. */
   groupToleranceMs?: number;
-  /** Ventana para pulsar todas las teclas de un acorde, desde la primera acertada (ms). Por defecto 150. */
+  /** Ventana de acorde en ms (150 por defecto). Infinity conserva los aciertos incluso al pausar. */
   chordWindowMs?: number;
   /** Cuánto antes de llegar a una nota se acepta la pulsación (ms). Por defecto 200. */
   earlyWindowMs?: number;

@@ -132,12 +132,12 @@ export class Stage {
     const pending = new Set(editing ? [] : snap?.pendingMidis);
     const matched = new Set(editing ? [] : snap?.matchedMidis);
     this.noteHits.length = 0;
-    if (snap) {
+    if (snap && notesH > 0) {
       this.drawNotes(editing?.time ?? snap.time, notesH, editing ? -1 : snap.groupIndex, matched, fingerings, editing?.id);
     }
     this.drawKeyboard(notesH, kbH, pending, matched, pressed, wrongUntil, nowMs);
 
-    if (!editing && snap?.state === "waiting") {
+    if (notesH > 0 && !editing && snap?.state === "waiting") {
       ctx.fillStyle = COLORS.pending;
       ctx.fillRect(0, notesH - 2, w, 2);
     }
@@ -341,7 +341,10 @@ export class Stage {
     }
   }
 
+  keyboardOnly = false;
+
   private keyboardHeight(): number {
+    if (this.keyboardOnly) return this.h;
     return Math.min(170, Math.max(84, this.h * 0.26));
   }
 

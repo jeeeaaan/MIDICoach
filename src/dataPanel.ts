@@ -1,12 +1,17 @@
 import { locale, msg } from "./i18n";
-import { BackupError, decodeBackup, encodeBackup, planImport, songNames } from "./backup";
+import { BackupError, decodeBackup, decodeLibraryBackup, encodeBackup, planImport, songNames } from "./backup";
+import { formatsEnabled } from "./navigation";
 import { applyChanges, readCollection, readInventory, storageBytes, type Inventory } from "./backupStore";
-import type { LibrarySong } from "./libraryStore";
+import { formatLabel, type CurrentSong } from "./libraryStore";
 
 function counts(data: Inventory) {
   const number = (n: number, one: string, many: string) => n.toLocaleString(locale()) + " " + (n === 1 ? one : many);
+  const midi = data.songs.filter(s => formatLabel(s) === "MIDI").length;
+  const scores = data.songs.length - midi;
   return [
-    data.songs.length === 1 ? msg("1 MIDI") : msg("{0} MIDI", data.songs.length.toLocaleString(locale())),
+    midi === 1 ? msg("1 MIDI") : msg("{0} MIDI", midi.toLocaleString(locale())),
+    ...(scores ? [number(scores, msg("partitura"), msg("partituras"))] : []),
+    ...(data.scores?.length ? [msg("Ajustes de partitura: {0}", data.scores.length)] : []),
     number(data.sessions.length, msg("sesión"), msg("sesiones")),
     number(data.fingers.length, msg("digitación"), msg("digitaciones")),
     number(data.points.length, msg("punto de continuación"), msg("puntos de continuación")),
@@ -20,7 +25,7 @@ function formatSize(bytes: number) {
   return size.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + (kilobytes ? " KB" : " MB");
 }
 
-export function setupDataPanel(current: () => LibrarySong | null, changed: (fingers: string[], points: string[]) => void) {
+export function setupDataPanel(current: () => CurrentSong | null, changed: (fingers: string[], points: string[]) => void) {
   const el = (id: string) => document.getElementById(id)!;
   const actions = el("dataActions");
   const panel = el("dataPanel");
@@ -73,7 +78,7 @@ export function setupDataPanel(current: () => LibrarySong | null, changed: (fing
       const frequencies = new Map<string, number>();
       for (const name of names.values()) frequencies.set(name, (frequencies.get(name) ?? 0) + 1);
       for (const [id, name] of names) {
-        const label = name === id ? msg("MIDI sin guardar · ") + id : frequencies.get(name)! > 1 ? name + " · " + id : name;
+        const label = name === id ? (id.startsWith("score-") ? msg("Partitura sin guardar · ") : msg("MIDI sin guardar · ")) + id : frequencies.get(name)! > 1 ? name + " · " + id : name;
         select.add(new Option(label, id));
       }
       actions.hidden = panel.hidden = false;
@@ -90,7 +95,7 @@ export function setupDataPanel(current: () => LibrarySong | null, changed: (fing
     link.href = URL.createObjectURL(new Blob([encodeBackup(data)], { type: "application/json" }));
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-    status.textContent = msg("Guarda el archivo JSON en un lugar seguro. Incluye tus MIDI guardados y tus prácticas.");
+    status.textContent = msg("Guarda el archivo JSON en un lugar seguro. Incluye tus obras guardadas y tus prácticas.");
   });
 
   el("importBackup").onclick = () => picker.click();
@@ -99,7 +104,8 @@ export function setupDataPanel(current: () => LibrarySong | null, changed: (fing
     picker.value = "";
     if (!file) return;
     void run(async version => {
-      const incoming = decodeBackup(await file.text());
+      const text = await file.text();
+      const incoming = formatsEnabled ? await decodeLibraryBackup(text) : decodeBackup(text);
       const { data: local } = await readInventory();
       if (revision !== version) return;
       const { added, identical, conflicts } = planImport(local, incoming, false);
@@ -133,7 +139,7 @@ export function setupDataPanel(current: () => LibrarySong | null, changed: (fing
         }
         const { updates } = planImport(latest, incoming, replace.checked);
         await applyChanges(updates);
-        changed(updates.fingers.map(f => f.id), updates.points.map(p => p.id));
+        changed(updates.fingers.map(f => f.id), [...updates.points, ...(updates.scores ?? [])].map(p => p.id));
         if (token === revision) open(msg("Respaldo combinado. ") + counts(updates));
       });
     });
@@ -141,7 +147,7 @@ export function setupDataPanel(current: () => LibrarySong | null, changed: (fing
   el("cancelBackup").onclick = () => open();
   el("deleteSongData").onclick = () => {
     const id = select.value;
-    if (!id || !confirm(msg("¿Borrar todos los datos de «{0}» de este navegador? Se eliminarán el MIDI guardado, sus sesiones, la digitación y el punto de continuación. No se puede deshacer.", select.selectedOptions[0].text))) return;
+    if (!id || !confirm(msg("¿Borrar todos los datos de «{0}» de este navegador? Se eliminarán la obra guardada, sus sesiones, la digitación y el punto de continuación. No se puede deshacer.", select.selectedOptions[0].text))) return;
     void run(async version => {
       const { data } = await readInventory();
       if (version !== revision) return;

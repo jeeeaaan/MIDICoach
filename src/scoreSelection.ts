@@ -1,6 +1,7 @@
 import { locale, msg, secondsFormat } from "./i18n";
 import { ScoreError, type ImportedScore, type Problem } from "./musicxml/model";
 import { setupScoreViewer } from "./scoreViewer";
+import { fileKey } from "./fingering";
 
 const messages = {
   extension: "Elige un archivo .musicxml, .xml o .mxl.",
@@ -20,16 +21,54 @@ const messages = {
   complex: "Demasiados eventos, compases o repeticiones. Prueba un fragmento más corto.",
 } as const satisfies Record<Problem, Parameters<typeof msg>[0]>;
 
-export function setupScoreSelection() {
+export function setupScoreSelection(onSelect: (score: ImportedScore) => void) {
   const input = document.querySelector<HTMLInputElement>("#scoreFile")!;
   const status = document.getElementById("scoreStatus")!;
   const summary = document.getElementById("scoreSummary")!;
   const viewer = setupScoreViewer();
+  const offline = document.getElementById("scoreOffline")!;
+  const retry = document.getElementById("scoreOfflineRetry")!;
+  let preparing = false;
+  function offlineStatus() {
+    const ready = offline.dataset.ready === "true";
+    retry.hidden = preparing || ready;
+    document.getElementById("scoreOfflineStatus")!.textContent = preparing
+      ? msg("Preparando el visor sin conexión…") : ready ? msg("Visor disponible sin conexión")
+      : msg("Faltan recursos para leer partituras sin conexión.");
+  }
+  async function prepareOffline() {
+    if (!import.meta.env.PROD || preparing) return;
+    preparing = true;
+    offline.hidden = false;
+    offlineStatus();
+    const channel = new MessageChannel();
+    let timeout = 0;
+    try {
+      const result = new Promise<boolean>(resolve => {
+        timeout = window.setTimeout(() => resolve(false), 30000);
+        channel.port1.onmessage = event => resolve(event.data === true);
+      });
+      const sw = navigator.serviceWorker;
+      if (!sw) throw new Error();
+      const controller = await Promise.race([sw.ready.then(r => r.active), result.then(() => null)]);
+      controller?.postMessage("prepare-scores", [channel.port2]);
+      offline.dataset.ready = String(!!controller && await result);
+    } catch {
+      offline.dataset.ready = "false";
+    } finally {
+      window.clearTimeout(timeout);
+      channel.port1.close();
+      preparing = false;
+      offlineStatus();
+    }
+  }
+  retry.addEventListener("click", prepareOffline);
   let current: ImportedScore | undefined;
   let pending: AbortController | undefined;
   let problem: Problem | undefined;
 
   function render() {
+    if (!offline.hidden) offlineStatus();
     status.dataset.state = pending ? "loading" : problem ? "error" : current ? "selected" : "idle";
     status.textContent = pending ? msg("Cargando…") : problem ? msg(messages[problem])
       : current ? msg("Partitura importada: {0}", current.original.name) : "";
@@ -50,10 +89,7 @@ export function setupScoreSelection() {
   }
 
   document.getElementById("openScore")!.addEventListener("click", () => input.click());
-  input.addEventListener("change", async () => {
-    const file = input.files?.[0];
-    input.value = "";
-    if (!file) return;
+  async function open(file: File, expectedId?: string) {
     pending?.abort();
     const request = new AbortController();
     pending = request;
@@ -62,9 +98,14 @@ export function setupScoreSelection() {
     try {
       const { importScore } = await import("./musicxml/import");
       const next = await importScore(file, request.signal);
+      if (expectedId && expectedId !== fileKey(new TextEncoder().encode(next.xml).buffer, "score")) {
+        throw new ScoreError("invalid");
+      }
       if (!request.signal.aborted) {
         current = next;
-        void viewer.open(next);
+        onSelect(next);
+        if (!document.getElementById("scoreView")!.hidden) void viewer.open(next);
+        return true;
       }
     } catch (error) {
       if (!request.signal.aborted) problem = error instanceof ScoreError ? error.reason : "read";
@@ -74,11 +115,22 @@ export function setupScoreSelection() {
         render();
       }
     }
+    return false;
+  }
+
+  input.addEventListener("change", () => {
+    const file = input.files?.[0];
+    input.value = "";
+    if (file) void open(file);
   });
 
   return {
+    open,
     render,
+    viewer,
+    get current() { return current; },
     enter() {
+      void prepareOffline();
       if (current) void viewer.open(current);
     },
     leave() {

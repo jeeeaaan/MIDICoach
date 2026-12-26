@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:scores": "tsc && vite build --mode scores --outDir dist-scores",
+    "preview:scores": "vite preview --outDir dist-scores",
+    "verify:scores": "npm run build:scores && node scripts/verify-pwa.mjs --scores",
     "preview": "vite preview",
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",

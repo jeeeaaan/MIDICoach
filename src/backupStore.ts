@@ -3,6 +3,7 @@ import { BackupError, songId, type Collection } from "./backup";
 import { DEMO_FINGERING_KEY, fingeringStorageKey, readSongFingering, serializeSongFingering } from "./fingering";
 import { transaction, type Session, type SongInfo } from "./libraryStore";
 import { parsePoint, resumeKey } from "./resume";
+import { settingsKey, readSettings } from "./musicxml/settings";
 
 const stores = ["songs", "files", "sessions"];
 
@@ -26,12 +27,15 @@ export async function readInventory(measure = false) {
   });
   const fingers: Collection["fingers"] = [];
   const points: Collection["points"] = [];
+  const scores: NonNullable<Collection["scores"]> = [];
   const ids = new Set<string>();
   for (let i = 0; i < localStorage.length; i++) {
-    const match = /^midicoach:(?:fingering:v[12]|resume:v1):(.+)$/.exec(localStorage.key(i) ?? "");
+    const match = /^midicoach:(?:fingering:v[12]|resume:v1|score:v1):(.+)$/.exec(localStorage.key(i) ?? "");
     if (match && songId(match[1])) ids.add(match[1]);
   }
   for (const id of [...ids].sort()) {
+    const settings = id.startsWith("score-") && readSettings(id);
+    if (settings) scores.push({ id, value: settings });
     const raw = localStorage.getItem(fingeringStorageKey(id));
     const legacy = localStorage.getItem(fingeringStorageKey(id, 1));
     if (raw !== null || legacy !== null) {
@@ -41,7 +45,7 @@ export async function readInventory(measure = false) {
     const point = parsePoint(localStorage.getItem(resumeKey(id)));
     if (point) points.push({ id, value: point });
   }
-  const data: Inventory = { songs, sessions: history.result, fingers, points };
+  const data: Inventory = { songs, sessions: history.result, fingers, points, ...(scores.length && { scores }) };
   return { data, midiBytes };
 }
 
@@ -57,7 +61,7 @@ export async function readCollection(): Promise<Collection> {
   const songs = data.songs.map((song, i) => {
     const bytes = files[i].result;
     if (!(bytes instanceof ArrayBuffer)) {
-      throw new BackupError(msg("Falta el MIDI de «{0}». Quita la copia y vuelve a guardar el original.", song.fileName));
+      throw new BackupError(msg("Falta el archivo de «{0}». Quita la copia y vuelve a guardar el original.", song.fileName));
     }
     return { ...song, data: bytes };
   });
@@ -65,7 +69,7 @@ export async function readCollection(): Promise<Collection> {
 }
 
 export function storageBytes(data: Inventory, midiBytes: number) {
-  const metadata = [...data.songs, ...data.sessions, ...data.fingers, ...data.points];
+  const metadata = [...data.songs, ...data.sessions, ...data.fingers, ...data.points, ...(data.scores ?? [])];
   return midiBytes + new Blob(metadata.map(entry => JSON.stringify(entry))).size;
 }
 
@@ -93,6 +97,7 @@ export async function applyChanges(changes: Collection | { remove: string; sessi
         set(fingeringStorageKey(remove), null);
         set(fingeringStorageKey(remove, 1), null);
         set(resumeKey(remove), null);
+        set(settingsKey(remove), null);
       } else {
         for (const { data, ...info } of changes.songs) {
           files.add(data, info.id);
@@ -101,6 +106,7 @@ export async function applyChanges(changes: Collection | { remove: string; sessi
         for (const s of changes.sessions) sessions.put(s, s.id);
         for (const f of changes.fingers) set(fingeringStorageKey(f.id), f.value);
         for (const p of changes.points) set(resumeKey(p.id), JSON.stringify(p.value));
+        for (const s of changes.scores ?? []) set(settingsKey(s.id), JSON.stringify(s.value));
       }
       return songs.count();
     });

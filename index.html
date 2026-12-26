@@ -247,6 +247,12 @@
         <button id="openScore" class="btn primary" type="button">Elegir partitura</button>
         <button id="scoreBack" class="btn ghost" type="button">← Volver a Inicio</button>
         <div class="score-tools" id="scoreSummary" hidden>
+          <select id="scoreDisplay" aria-label="Vista de práctica">
+            <option value="sheet">Partitura</option>
+            <option value="falling">Notas descendentes</option>
+            <option value="both">Ambas</option>
+          </select>
+          <button id="scoreSelectBar" class="btn ghost" type="button" aria-pressed="false">Elegir compases</button>
           <button class="btn ghost" id="scoreInfo" type="button" aria-expanded="false" aria-controls="scoreMetadata">Detalles</button>
           <div class="score-zoom" role="group" aria-label="Zoom de la partitura">
             <button class="btn" id="scoreSmaller" type="button" aria-label="Reducir">−</button>
@@ -257,6 +263,10 @@
         </div>
       </div>
       <p id="scoreStatus" role="status" aria-atomic="true"></p>
+      <div id="scoreOffline" hidden>
+        <span id="scoreOfflineStatus" role="status"></span>
+        <button id="scoreOfflineRetry" class="btn ghost" type="button" hidden>Reintentar</button>
+      </div>
       <div id="scoreMetadata" hidden>
         <p id="scoreDetails"></p>
         <p id="scoreTempo"></p>
@@ -267,6 +277,8 @@
       </div>
       <div id="scoreViewport" tabindex="0" role="region" aria-label="Lectura de la partitura" hidden>
         <div id="scorePaper"></div>
+        <div id="scoreMarks" aria-hidden="true"></div>
+        <div id="scoreCursor" aria-hidden="true" hidden></div>
       </div>
     </main>
 
@@ -308,6 +320,7 @@
 
     <section class="song" aria-label="Canción" id="songView">
       <div id="songHeading" class="song-heading">
+        <span id="scoreLocation"></span>
         <p id="songInfo" class="song-info">
           Abre un archivo .mid o prueba la canción de ejemplo para empezar.
         </p>
@@ -442,6 +455,7 @@
         <div class="practice-options-body">
           <div id="tracks" class="tracks" role="group" aria-label="Pistas a practicar"></div>
           <div id="practiceSection" class="practice-section" hidden>
+            <p id="scoreSectionHint" class="hint">El número inicial indica la posición en el recorrido, incluidas las repeticiones. También puedes usar Elegir compases y tocar el inicio y el final en la partitura.</p>
             <div class="group">
               <label class="mode-control" for="practiceScope">Alcance</label>
               <select id="practiceScope">
@@ -491,7 +505,8 @@
                 </select>
                 <button id="releaseFingering" class="btn ghost" type="button" hidden>Permitir sugerencia</button>
               </div>
-              <p class="hint">Toca una nota descendente o selecciónala en la lista. Los cambios se guardan en este navegador.</p>
+              <p id="midiFingerHint" class="hint">Toca una nota descendente o selecciónala en la lista. Los cambios se guardan en este navegador.</p>
+              <p id="scoreFingerHint" class="hint">Elige una nota en la partitura, las notas descendentes o la lista. La corrección se guarda en este navegador para todas las pasadas.</p>
               <details id="generationOptions">
                 <summary>Sugerencias automáticas</summary>
                 <div class="group fingering-generate">
@@ -719,9 +734,9 @@
             <dt>¿Qué se guarda en este navegador?</dt>
             <dd>Se guardan el idioma, el rango del teclado, la digitación, los puntos de continuación y los resúmenes. Para conservar una canción, abre tu MIDI y elige <em>Biblioteca → Guardar MIDI actual</em>. Si borras los datos del sitio puedes perder lo guardado. Conserva tus archivos originales.</dd>
             <dt>¿Cómo llevo mis prácticas a otro dispositivo?</dt>
-            <dd>En <em>Biblioteca → Datos</em>, pulsa <em>Exportar respaldo</em>. Lleva el archivo JSON al otro dispositivo y elige <em>Importar</em>. Revisa los conflictos antes de combinar. Por defecto se conservan los datos locales. Solo se incluyen los MIDI que guardaste en la biblioteca. Cada dispositivo conserva su calibración.</dd>
+            <dd>En <em>Biblioteca → Datos</em>, pulsa <em>Exportar respaldo</em>. Lleva el archivo JSON al otro dispositivo y elige <em>Importar</em>. Revisa los conflictos antes de combinar. Por defecto se conservan los datos locales. Solo se incluyen los archivos que guardaste en la biblioteca. Cada dispositivo conserva su calibración.</dd>
             <dt>¿Cómo borro una práctica o una canción?</dt>
-            <dd>En <em>Historial</em>, usa <em>Borrar sesión</em> para quitar un resumen. En <em>Canciones</em>, <em>Quitar</em> elimina solo el MIDI guardado. Para eliminar también sus prácticas y digitaciones, elige la canción en <em>Datos</em> y confirma el borrado. Si aparece un código, abre el MIDI original para identificarlo.</dd>
+            <dd>En <em>Historial</em>, usa <em>Borrar sesión</em> para quitar un resumen. En <em>Canciones</em>, <em>Quitar</em> elimina solo el archivo guardado. Para eliminar también sus prácticas y digitaciones, elige la canción en <em>Datos</em> y confirma el borrado. Si aparece un código, abre el archivo original para identificarlo.</dd>
           </dl>
         </details>
 

@@ -25,13 +25,14 @@ export function versionOf(files: readonly PrecacheFile[]): string {
 }
 
 /** Rellena la plantilla del service worker. Falla si queda algún marcador sin sustituir. */
-export function buildServiceWorker(template: string, files: readonly PrecacheFile[]): string {
+export function buildServiceWorker(template: string, files: readonly PrecacheFile[], scoreFiles: string[] = []): string {
   if (!template.includes("__VERSION__") || !template.includes("__PRECACHE__")) {
     throw new Error("La plantilla del service worker no tiene los marcadores __VERSION__ y __PRECACHE__");
   }
   const paths = [...new Set(files.map((f) => precachePath(f.path)))].sort();
   const samples = pianos.flatMap(p => p.samples.map(s => ["samples/" + s.path, cacheNames[p.id]]));
   const out = template
+    .replaceAll("__SCORES__", JSON.stringify(scoreFiles.sort()))
     .replaceAll("__SAMPLES__", JSON.stringify(samples))
     .replaceAll("__VERSION__", versionOf(files))
     .replaceAll("__PRECACHE__", JSON.stringify(paths, null, 2));

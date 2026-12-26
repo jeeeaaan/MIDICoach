@@ -218,9 +218,10 @@ export function generateTrackFingering(
 ): { applied: number; skipped: number } {
   const notes = playable.filter(note => note.track === track);
   const previous = fragment ? visibleFingering(state) : undefined;
+  const fixed = state.written ? new Map([...state.written, ...state.manual]) : state.manual;
   const { suggestions, skipped } = hand === "both"
-    ? suggestBothHands(notes, state.manual, fragment, previous)
-    : suggestFingering(notes, hand, state.manual, fragment, previous);
+    ? suggestBothHands(notes, fixed, fragment, previous)
+    : suggestFingering(notes, hand, fixed, fragment, previous);
   if (fragment) {
     // Una pista editada por tramos puede mezclar varias elecciones de mano.
     state.wholeTracks?.delete(track);
@@ -232,12 +233,12 @@ export function generateTrackFingering(
     state.wholeTracks.set(track, { lo: range.lo, hi: range.hi, hand });
     // También se descartan las propuestas de teclas que ya no caben.
     for (const id of state.automatic.keys()) {
-      if (id.startsWith(`${track}:`)) state.automatic.delete(id);
+      if (state.trackOf ? state.trackOf.get(id) === track : id.startsWith(`${track}:`)) state.automatic.delete(id);
     }
   }
   let applied = 0;
   for (const [id, suggestion] of suggestions) {
-    if (state.manual.get(id)) continue;
+    if (fixed.get(id)) continue;
     state.automatic.set(id, suggestion);
     if (!state.manual.has(id)) applied++;
   }

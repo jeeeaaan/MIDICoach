@@ -1,7 +1,8 @@
 import { setupScoreSelection } from "./scoreSelection";
+import type { ImportedScore } from "./musicxml/model";
 
 type View = "inicio" | "midi" | "partitura" | "ayuda";
-const formatsEnabled = import.meta.env.DEV;
+export const formatsEnabled = import.meta.env.DEV || import.meta.env.MODE === "scores";
 
 function currentView(): View {
   if (location.hash.startsWith("#ayuda")) return "ayuda";
@@ -11,8 +12,8 @@ function currentView(): View {
 
 /** Las rutas controlan la visibilidad. Solo la apertura de una obra sustituye la sesión. */
 export function setupNavigation(options: {
-  leaveMidi: () => void;
-  onChange: (view: View) => void;
+  leaveSession: () => void;
+  onChange: (view: View, score?: ImportedScore) => void;
   midiFocus: () => HTMLElement;
   showDemo: () => void;
 }) {
@@ -20,8 +21,12 @@ export function setupNavigation(options: {
   const home = element("homeBtn");
   const help = element("help");
   const back = element("helpBack") as HTMLAnchorElement;
-  const midiViews = ["songView", "stageView", "panelView"].map(element);
-  const score = formatsEnabled ? setupScoreSelection() : null;
+  const panels = ["songView", "stageView", "panelView"].map(element);
+  const display = element("scoreDisplay") as HTMLSelectElement;
+  const score = formatsEnabled ? setupScoreSelection(() => {
+    if (view === "partitura") syncSession();
+    else location.hash = "partitura";
+  }) : null;
   let view: View | undefined;
   let origin: Exclude<View, "ayuda"> = formatsEnabled ? "inicio" : "midi";
 
@@ -29,7 +34,28 @@ export function setupNavigation(options: {
     if (view !== "midi") location.hash = "midi";
   }
 
+  function inSession() {
+    return view === "midi" || (view === "partitura" && !!score?.current);
+  }
+
+  function syncDisplay() {
+    if (view === "partitura" && score?.current) {
+      document.body.dataset.scoreDisplay = display.value;
+    } else {
+      delete document.body.dataset.scoreDisplay;
+    }
+  }
+
+  function syncSession() {
+    if (!view) return;
+    syncDisplay();
+    for (const panel of panels) panel.hidden = !inSession();
+    options.onChange(view, view === "partitura" ? score?.current : undefined);
+    syncDisplay();
+  }
+
   if (formatsEnabled) {
+    display.addEventListener("change", syncDisplay);
     const showHome = () => { location.hash = "inicio"; };
     home.addEventListener("click", showHome);
     element("scoreBack").addEventListener("click", showHome);
@@ -45,17 +71,16 @@ export function setupNavigation(options: {
     const next = currentView();
     const previous = view;
     if (previous !== next) {
-      if (previous === "midi") options.leaveMidi();
+      if (inSession()) options.leaveSession();
       if (previous === "partitura") score?.leave();
       if (next !== "ayuda") origin = next;
       view = next;
-      options.onChange(next);
+      syncSession();
       home.hidden = !formatsEnabled || next === "inicio" || next === "ayuda";
       element("homeView").hidden = next !== "inicio";
       element("scoreView").hidden = next !== "partitura";
       if (next === "partitura") score?.enter();
       help.hidden = next !== "ayuda";
-      for (const panel of midiViews) panel.hidden = next !== "midi";
     }
 
     if (next === "ayuda") {
@@ -86,5 +111,5 @@ export function setupNavigation(options: {
     if (link?.hash.startsWith("#ayuda") && link.hash === location.hash) syncView();
   });
   syncView();
-  return { showMidi, inMidi: () => view === "midi", renderLanguage: () => score?.render() };
+  return { showMidi, inSession, openScore: score?.open, viewer: score?.viewer, renderLanguage: () => score?.render() };
 }

@@ -91,6 +91,10 @@ Abre la dirección que aparece en la terminal.
 | `npm run typecheck` | Comprueba los tipos de TypeScript. |
 | `npm run build` | Comprueba los tipos y genera la versión de producción. |
 | `npm run preview` | Sirve la versión compilada en local. |
+| `npm run build:scores` | Compila la PWA de prueba con MIDI, MusicXML y MXL en `dist-scores`. |
+| `npm run preview:scores` | Sirve la PWA con partituras para probarla en local. |
+| `npm run verify:navigation` | Comprueba la navegación, el visor y la práctica con partituras en desarrollo. |
+| `npm run verify:scores` | Actualiza una instalación del roadmap 4, comprueba la restauración sin red y mide una obra larga en Edge o Chrome. Requiere Git, `tar` y el commit `bc543f9`. |
 | `npm run verify:practice` | Compila y prueba la práctica con entradas simuladas. |
 | `npm run verify:expression` | Prueba la intensidad, la duración y el pedal CC64 en un teclado simulado de 61 teclas y en la reproducción del archivo. |
 | `npm run verify:pwa` | Verifica la instalación, la caché y el uso sin conexión después de compilar. |
@@ -99,6 +103,17 @@ Abre la dirección que aparece en la terminal.
 Las verificaciones en navegador requieren Node.js 22 o posterior y Edge o Chrome.
 
 Para probar la actualización también necesitas Git, `tar` y el commit `2dbd312` en el historial local. La prueba usa un perfil temporal del navegador y genera sus propios MIDI y respaldos. Consulta las comprobaciones pendientes con dispositivos físicos en el [tercer roadmap](ROADMAP-3.md).
+
+## Probar partituras sin conexión
+
+La entrada de partituras está en desarrollo. La compilación de producción sigue abriendo MIDI. Para probar la versión instalable con partituras, ejecuta `npm run build:scores` y después `npm run preview:scores`. Usa la misma dirección local y el mismo perfil de navegador para conservar los datos entre visitas.
+
+1. Elige **MusicXML / MXL · Partitura** con conexión y espera a que aparezca **Visor disponible sin conexión**. Si la descarga se interrumpe, pulsa **Reintentar**.
+2. Abre [Dos vueltas](examples/piano.mxl) y pulsa **Biblioteca → Guardar partitura actual**. La aplicación guarda el archivo original en este dispositivo. La digitación, las manos y los ajustes de práctica se guardan automáticamente.
+3. Cierra la pestaña, detén el servidor local y vuelve a la misma dirección. Abre la obra desde **Biblioteca**. Si hay un punto de práctica, pulsa **Reanudar** para tocar el acorde pendiente.
+4. En **Biblioteca → Datos** puedes exportar un respaldo. La versión con partituras lee también los respaldos MIDI antiguos. Mantén una copia de los archivos originales fuera del navegador.
+
+Consulta los [formatos admitidos, límites y mediciones del roadmap 5](ROADMAP-5.md). El visor utiliza notación SVG y fuentes del dispositivo. Las muestras de piano se gestionan aparte.
 
 ## Elegir piano y practicar sin conexión
 

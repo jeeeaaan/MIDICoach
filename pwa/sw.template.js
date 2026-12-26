@@ -15,12 +15,15 @@
  */
 const VERSION = "__VERSION__";
 const PRECACHE = __PRECACHE__;
+const SCORE_FILES = new Set(__SCORES__);
 
 const APP_CACHE_PREFIX = "mipiano-app-";
 const APP_CACHE = APP_CACHE_PREFIX + VERSION;
 const NAVIGATION_TIMEOUT_MS = 4000;
 
 const scopeUrl = (path) => new URL(path, self.registration.scope).href;
+const scoreUrls = new Set([...SCORE_FILES].map(scopeUrl));
+const scoreModule = (res) => res?.status === 200 && /javascript/i.test(res.headers.get("Content-Type") || "");
 const samples = new Map(__SAMPLES__.map(([path, cache]) => [scopeUrl(path), cache]));
 const precacheUrls = () => new Set(PRECACHE.map(scopeUrl));
 
@@ -30,6 +33,7 @@ self.addEventListener("install", (event) => {
       const cache = await caches.open(APP_CACHE);
       // Si cualquier archivo falla, la instalación falla y se mantiene la versión anterior.
       for (const path of PRECACHE) {
+        if (SCORE_FILES.has(path)) continue;
         const url = scopeUrl(path);
         const res = await fetch(url, { cache: "reload" });
         if (!res.ok) throw new Error("No se pudo guardar " + url + " (" + res.status + ")");
@@ -38,6 +42,28 @@ self.addEventListener("install", (event) => {
       await self.skipWaiting();
     })(),
   );
+});
+
+// Preparación explícita del visor. Un fallo no interrumpe MIDI ni descarta lo ya descargado.
+self.addEventListener("message", (event) => {
+  if (event.data !== "prepare-scores" || !event.ports[0]) return;
+  event.waitUntil((async () => {
+    let ready = false;
+    try {
+      const cache = await caches.open(APP_CACHE);
+      for (const path of SCORE_FILES) {
+        const url = scopeUrl(path);
+        if (scoreModule(await cache.match(url))) continue;
+        const res = await fetch(url, { cache: "reload" });
+        if (!scoreModule(res)) {
+          throw new Error("Módulo de partitura incompleto");
+        }
+        await cache.put(url, res);
+      }
+      ready = SCORE_FILES.size > 0;
+    } catch { /* Se puede reintentar desde la pantalla de partitura. */ }
+    event.ports[0].postMessage(ready);
+  })());
 });
 
 self.addEventListener("activate", (event) => {
@@ -67,7 +93,7 @@ self.addEventListener("fetch", (event) => {
     if (req.headers?.get("X-MIDICoach-Sample")) return;
     event.respondWith(cacheFirst(samples.get(url.origin + url.pathname), req));
   } else if (precacheUrls().has(url.origin + url.pathname)) {
-    event.respondWith(cacheFirst(APP_CACHE, req));
+    event.respondWith(cacheFirst(APP_CACHE, req, scoreUrls.has(url.origin + url.pathname)));
   }
 });
 
@@ -82,16 +108,16 @@ async function navigate(req) {
   }
 }
 
-async function cacheFirst(cacheName, req) {
+async function cacheFirst(cacheName, req, score = false) {
   const cache = await caches.open(cacheName).catch(() => null);
   // El precaché usa la URL sin cabeceras. Los módulos y estilos con crossorigin
   // pueden añadir Origin y fallar con Vary: Origin en el primer arranque sin red.
   const key = cacheName === APP_CACHE ? req.url : req;
   const hit = await cache?.match(key, { ignoreSearch: true }).catch(() => null);
-  if (hit) return hit;
+  if (hit && (!score || scoreModule(hit))) return hit;
   const res = await fetch(req);
   // Solo respuestas completas: una 206 (parcial) dejaría un archivo cortado en la caché.
-  if (res.ok && res.status === 200) await cache?.put(key, res.clone()).catch(() => {});
+  if (res.ok && res.status === 200 && (!score || scoreModule(res))) await cache?.put(key, res.clone()).catch(() => {});
   return res;
 }
 

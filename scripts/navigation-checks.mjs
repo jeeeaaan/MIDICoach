@@ -57,6 +57,16 @@ export async function runNavigationChecks(frame, _filename, log) {
   await go("chooseMidi", "welcome");
   check(doc.activeElement === el("openMidi"), "El foco llega a Abrir mi MIDI");
   check(!viewerLoaded(), "MIDI no solicita el visor");
+  await go("homeBtn", "homeView");
+  await go("chooseScore", "scoreView");
+  check(!visible("stageView") && !visible("play"), "Sin obra se muestra solo la selección de partitura");
+  file("inicial.xml", await (await fetch("/examples/piano.xml")).arrayBuffer());
+  await drawn();
+  check(visible("listenAudio") && !el("listenAudio").disabled,
+    "La partitura permite activar sonido y acompañamiento sin un piano físico");
+  await go("scoreBack", "homeView");
+  await go("chooseMidi", "welcome");
+  check(!visible("play") && visible("openMidi"), "Volver sin un MIDI previo recupera el piano libre");
   const input = { id: "virtual", name: "Piano de 61 teclas", state: "connected", type: "input" };
   Object.defineProperty(win.navigator, "requestMIDIAccess", {
     value: async () => ({ inputs: new Map([[input.id, input]]) }),
@@ -103,7 +113,8 @@ export async function runNavigationChecks(frame, _filename, log) {
 
   for (let i = 0; i < 3; i++) {
     await go("chooseScore", "scoreView");
-    check(doc.activeElement === el("scoreTitle") && !visible("stageView"), "Partitura recibe el foco");
+    check(doc.activeElement === el("scoreTitle") && visible("stageView"),
+      "Partitura recibe el foco y recupera el piano con la obra cargada");
     if (i === 0) {
       file("otro.mid", "x");
       await until(() => el("scoreStatus").dataset.state === "error", "Extensión incorrecta recuperable");
@@ -178,6 +189,25 @@ export async function runNavigationChecks(frame, _filename, log) {
       check(retained() && viewport.scrollWidth <= viewport.clientWidth, "Ajustar al ancho mantiene el punto de lectura");
       click("scoreSmaller");
       check(retained() && el("scoreScale").textContent === "80%", "Reducir conserva el compás");
+      select("mode", "listen");
+      el("seek").value = "34.75";
+      el("seek").dispatchEvent(new win.Event("input"));
+      await until(() => Number(el("scoreLocation").dataset.visit) === 18, "Buscar en el quinto tramo repetido");
+      const cursor = el("scoreCursor").getBoundingClientRect();
+      const bounds = viewport.getBoundingClientRect();
+      check(cursor.top >= bounds.top - 1 && cursor.bottom <= bounds.bottom + 1 &&
+        head("m10n0").dataset.playing === "playing", "La búsqueda lleva el sistema activo al área visible");
+      click("restart");
+      await until(() => viewport.scrollTop === 0 && el("scoreLocation").dataset.visit === "0", "Volver al primer sistema");
+      const extreme = sample.replace("<octave>4", "<octave>8").replace("<octave>2", "<octave>1")
+        .replace("<step>B</step><octave>3", "<step>B</step><octave>6");
+      file("rango.xml", extreme);
+      await until(() => el("scoreStatus").textContent.includes("rango.xml"), "Cargar notas fuera del rango");
+      await drawn();
+      await until(() => head("m0n0")?.dataset.shift, "Señalar la transposición");
+      check(head("m0n0").dataset.shift === "-2" && head("m1n3").dataset.shift === "omitted" &&
+        visible("adapt") && el("done").textContent === "0 / 11",
+        "El teclado de 61 teclas desplaza una pista y excluye las notas imposibles de la otra");
       file("una.xml", '<score-partwise><part-list><score-part id="P"><part-name>Piano</part-name></score-part></part-list>' +
         '<part id="P"><measure number="1"><note><pitch><step>C</step><octave>4</octave></pitch>' +
         '<duration>1</duration></note></measure></part></score-partwise>');
@@ -186,6 +216,14 @@ export async function runNavigationChecks(frame, _filename, log) {
       check(paper.querySelectorAll("[data-measure-index]").length === 1 && head("m0n0") &&
         paper.querySelector(".vf-timesignature") && el("scoreScale").textContent === "100%",
         "Un pentagrama sin divisiones ni compás explícito usa los valores del importador");
+      click("practiceOptionsTitle");
+      const handAssignment = () => el("tracks").querySelector(".voice select");
+      check(handAssignment().value === "", "Un pentagrama deja abierta la elección de mano");
+      handAssignment().value = "left";
+      handAssignment().dispatchEvent(new win.Event("change", { bubbles: true }));
+      check(handAssignment().value === "left" && !el("practiceHands").querySelector('[value="left"]').disabled,
+        "Se puede corregir la asignación de una voz");
+      click("practiceOptionsTitle");
       // Simula un fallo exclusivo del visor después de validar el XML con saxes.
       const parse = win.DOMParser.prototype.parseFromString;
       try {
@@ -204,6 +242,198 @@ export async function runNavigationChecks(frame, _filename, log) {
       check(!paper.childElementCount, "Salir libera la representación SVG");
       await go("helpBack", "scoreView");
       await drawn();
+      const visit = () => Number(el("scoreLocation").dataset.visit);
+      const playing = id => head(id)?.dataset.playing;
+      const key = midi => {
+        send(0x90, midi, 90);
+        send(0x80, midi, 0);
+      };
+      // Dos vueltas abarca de Si2 a Sol4. El teclado visual añade margen de Mi2 a Mi5.
+      const canvas = el("stage");
+      const touch = midi => {
+        const rect = canvas.getBoundingClientRect();
+        const x = { 47: 4.5, 62: 13.5, 66: 16, 67: 16.5 }[midi];
+        canvas.setPointerCapture = () => {};
+        for (const type of ["pointerdown", "pointerup"]) {
+          canvas.dispatchEvent(new win.PointerEvent(type, { pointerId: 3, pointerType: "touch",
+            clientX: rect.left + x * rect.width / 22, clientY: rect.bottom - (midi === 66 ? 55 : 10) }));
+        }
+        delete canvas.setPointerCapture;
+        if (!el("lastKey").textContent.includes("(" + midi + ")")) {
+          throw new Error("Pulsación " + midi + " detectada como " + el("lastKey").textContent);
+        }
+      };
+      await until(() => playing("m0n0") === "pending", "Primera nota de la anacrusa");
+      check(visible("scoreCursor") && visible("stage") && el("scoreDisplay").value === "sheet" &&
+        el("done").textContent === "0 / 13", "Partitura abre con ambas pistas y el teclado");
+      for (const play of [key, touch]) {
+        click("play");
+        await until(() => el("state").textContent.includes("Waiting"), "Esperar la anacrusa");
+        play(67);
+        await until(() => visit() === 1 && el("state").textContent.includes("Waiting"), "Esperar el acorde");
+        play(62);
+        await until(() => playing("m1n0") === "matched", "Mostrar acierto parcial");
+        const color = id => win.getComputedStyle(head(id).querySelector("path") ?? head(id)).fill;
+        check(color("m1n0") !== color("m1n1") && color("m1n1") !== color("m1n2"),
+          "El SVG distingue el acierto, las notas pendientes y las demás");
+        select("practiceSpeed", "0.5");
+        select("scoreDisplay", "falling");
+        await wait(250);
+        check(!visible("scoreViewport") && el("done").textContent === "1 / 13" &&
+          el("state").textContent.includes("Waiting"), "El acorde sigue abierto en Notas descendentes");
+        select("scoreDisplay", "both");
+        await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
+        await until(() => visible("scoreCursor") && playing("m1n0") === "matched", "Recuperar el acierto en Ambas");
+        check(playing("m1n1") === "pending" && playing("m1n3") === "pending" &&
+          el("practiceSpeed").value === "0.5", "Ambas conserva las dos pendientes y la velocidad");
+        click("play");
+        await until(() => el("state").textContent === "Paused", "Pausar en mitad del acorde");
+        check(playing("m1n0") === "matched", "Pausar en mitad del acorde conserva el acierto");
+        click("play");
+        play(47);
+        play(66);
+        await until(() => el("done").textContent === "4 / 13", "Completar el acorde");
+        click("play");
+        select("scoreDisplay", "sheet");
+        await wait(100);
+        check(el("errors").textContent === "0" && el("state").textContent === "Paused" &&
+          el("done").textContent === "4 / 13" && playing("m1n2") === "pending",
+          (play === key ? "MIDI de 61 teclas" : "Teclado táctil") + " completa el acorde una vez y conserva la pausa");
+        select("practiceSpeed", "1");
+        click("restart");
+        await until(() => visit() === 0 && el("done").textContent === "0 / 13", "Reiniciar partitura");
+      }
+      const finger = id => el("scoreMarks").querySelector('[data-note="' + id + '"]')?.textContent;
+      const tapScore = target => target.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
+      check(finger("m1n0") === "1" && finger("m1n1") === "4", "El acorde conserva los dos dedos escritos");
+      click("practiceOptionsTitle");
+      click("fingeringChoice");
+      click("editFingering");
+      tapScore(head("m1n1"));
+      check(el("fingeringFinger").value === "4", "Tocar la cabeza de nota abre su digitación");
+      select("fingeringFinger", "5");
+      select("fingeringNote", "0:5");
+      check(finger("m1n0") === "1" && finger("m1n1") === "5" && el("fingeringFinger").value === "5",
+        "La corrección afecta a la segunda pasada sin alterar el otro dedo");
+      click("editFingering");
+      click("settingsBtn");
+      select("keys", "25");
+      select("keys", "61");
+      click("closeSettings");
+      click("scoreLarger");
+      check(finger("m1n1") === "5", "La digitación sobrevive al cambio de rango y al redibujo");
+      click("scoreFit");
+      click("tracksChoice");
+      select("practiceHands", "left");
+      check(!el("scoreBacking").disabled && el("scoreBacking").checked, "La izquierda puede escuchar la derecha");
+      click("sectionChoice");
+      select("practiceScope", "section");
+      select("practiceEnd", "0");
+      await until(() => el("play").disabled && el("done").textContent === "0 / 0", "Anacrusa en silencio para la izquierda");
+      check(!el("practiceScope").disabled && el("play").disabled, "El tramo sin ataques permite elegir otro compás");
+      click("clearSection");
+      click("scoreSelectBar");
+      tapScore(measure(1));
+      tapScore(measure(2));
+      check(visible("practiceStart") && el("practiceStart").selectedIndex === 1 &&
+        el("practiceEnd").selectedIndex === 2 && el("practiceStart").options[0].text.includes("Pickup") &&
+        el("practiceStart").options[3].text.includes("Pass 2"), "Seleccionar dos compases distingue anacrusa y pasadas");
+      select("practiceScope", "repeat");
+      select("practiceEnd", "6.5");
+      select("practiceStart", "4.5");
+      await until(() => visit() === 3 && el("done").textContent === "0 / 3", "Izquierda en la segunda pasada");
+      click("tracksChoice");
+      click("scoreBacking");
+      const silent = voices.length;
+      click("play");
+      await until(() => el("state").textContent.includes("Waiting"), "Esperar Si de la izquierda");
+      await wait(160);
+      check(voices.length === silent && !playing("m1n1") && playing("m1n3") === "pending",
+        "Con el acompañamiento apagado solo espera la izquierda");
+      click("restart");
+      click("scoreBacking");
+      click("play");
+      await until(() => voices.length >= silent + 2, "Oír el acorde de la derecha");
+      key(48);
+      key(47);
+      await until(() => visit() === 4 && el("state").textContent.includes("Waiting"), "Esperar el acorde de la izquierda");
+      key(55);
+      key(59);
+      await until(() => visit() === 3 && el("laps").textContent === "1", "Repetir desde la segunda pasada");
+      click("play");
+      await until(() => visible("reviewPassage"), "Ofrecer repaso tras un error");
+      check(el("practiceReportPrompt").textContent.includes("Pass 2"), "El repaso identifica el compás y la pasada");
+      click("reviewPassage");
+      check(el("practiceScope").value === "repeat" && el("practiceStart").selectedIndex === 3,
+        "El repaso crea un bucle de compases en la visita elegida");
+      await go("libraryBtn", "library");
+      click("historyBtn");
+      await until(() => el("libraryList").textContent.includes("Playback measures 4–5"), "Guardar el recorrido en el historial");
+      check(el("libraryList").textContent.includes("MusicXML") && el("libraryList").textContent.includes("Dos vueltas"),
+        "El historial distingue la obra y las voces practicadas");
+      click("closeLibrary");
+      click("clearSection");
+      click("tracksChoice");
+      select("practiceHands", "both");
+      check(doc.documentElement.scrollWidth <= 320, "Manos y voces caben en 320 px");
+      click("fingeringChoice");
+      click("editFingering");
+      select("fingeringNote", "0:2");
+      const painted = new Set();
+      const context = canvas.getContext("2d");
+      const fill = context.fillText;
+      context.fillText = function (text, ...args) {
+        if (this.fillStyle === "#ffffff") painted.add(text);
+        return fill.call(this, text, ...args);
+      };
+      for (const display of ["falling", "both", "sheet"]) {
+        painted.clear();
+        select("scoreDisplay", display);
+        if (display !== "sheet") await until(() => painted.has("5"), "Dibujar el dedo corregido en " + display);
+        if (display !== "falling") await until(() => finger("m1n1") === "5", "Mantener la corrección en " + display);
+      }
+      delete context.fillText;
+      click("releaseFingering");
+      check(finger("m1n1") === "4" && el("fingeringFinger").value === "4",
+        "Restaurar recupera el dedo del archivo tras practicar en las tres vistas");
+      click("practiceOptionsTitle");
+      select("mode", "listen");
+      const seek = time => {
+        el("seek").value = String(time);
+        el("seek").dispatchEvent(new win.Event("input"));
+      };
+      click("play");
+      await until(() => visit() === 1 && playing("m1n2") === "playing", "Escuchar sin entrada");
+      const sustained = voices.at(-1);
+      let released = false;
+      sustained.addEventListener("ended", () => { released = true; });
+      seek(6.6);
+      await until(() => released && visit() === 4, "Detener la voz anterior al buscar");
+      check(Number(el("seek").value) < 8, "Buscar durante la escucha corta la nota ligada anterior");
+      click("play");
+      seek(4.6);
+      await until(() => visit() === 3, "Segunda pasada");
+      check(el("state").textContent === "Paused" && playing("m1n1") === "playing" &&
+        el("scoreLocation").textContent.includes("Pass 2"), "Buscar en pausa distingue la segunda pasada");
+      seek(6.6);
+      await until(() => visit() === 4 && playing("m2n0") === "playing", "Continuación ligada");
+      check(playing("m1n2") === undefined && playing("m2n2") === "playing",
+        "La ligadura se ilumina en el compás correcto junto al acorde");
+      seek(8.3);
+      click("play");
+      await until(() => el("playLabel").textContent === "Finished", "Fin de la escucha");
+      check(!paper.querySelector("[data-playing]") && visit() === 4, "El final limpia los resaltados en la última visita");
+      click("restart");
+      select("mode", "practice");
+      click("practiceOptionsTitle");
+      click("rhythmChoice");
+      click("practiceRhythm");
+      click("practiceOptionsTitle");
+      click("play");
+      await until(() => visit() === 1 && playing("m1n2") === "playing", "Avanzar en Ritmo");
+      check(el("state").textContent.includes("Rhythm") && Number(el("errors").textContent) > 0,
+        "Ritmo avanza y evalúa omisiones sin esperar entradas");
+      click("play");
     }
     el("scoreFile").dispatchEvent(new win.Event("cancel"));
     check(el("scoreStatus").textContent.includes("Ajustes.MXL"), "Cancelar conserva la selección");

@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { TextReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js/index-native.js";
 import { importScore } from "../src/musicxml/import";
 import { limits, ScoreError, type Problem } from "../src/musicxml/model";
-import { PracticeEngine } from "../src/motor";
+import { adaptNotesToRange, ListenEngine, PracticeEngine } from "../src/motor";
+import { scoreFollower } from "../src/musicxml/follow";
 
 const example = (ext: string) => new File([readFileSync(new URL("../examples/piano." + ext, import.meta.url))], "ejemplo." + ext);
 const note = '<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration></note>';
@@ -71,6 +72,55 @@ for (const ext of ["musicxml", "xml", "mxl"]) {
     assert.equal(engine.groups.length, 7);
   });
 }
+
+it("sigue cada tramo ligado en ambas pasadas y busca hacia atrás en notas sostenidas", async () => {
+  const score = await importScore(example("musicxml"));
+  const notes = score.song.tracks.flatMap(t => t.notes);
+  const engine = new ListenEngine(notes, score.song.durationSec);
+  const follower = scoreFollower(score, notes, [], true);
+  function seek(time: number) {
+    engine.seek(time);
+    const position = follower.locate(engine.getSnapshot());
+    return [position.visitIndex, [...position.highlights.keys()].sort()];
+  }
+  assert.deepEqual(seek(1.25), [1, ["m1n2", "m1n3"]]);
+  assert.deepEqual(seek(1.5), [1, ["m1n2"]]);
+  assert.deepEqual(seek(2.5), [2, ["m2n0", "m2n2", "m2n3"]]);
+  assert.deepEqual(seek(4.5), [3, ["m1n0", "m1n1", "m1n3"]]);
+  assert.deepEqual(seek(6.5), [4, ["m2n0", "m2n2", "m2n3"]]);
+  assert.deepEqual(seek(7.5), [4, ["m2n2", "m2n3"]]);
+  assert.deepEqual(seek(7), [4, ["m2n0", "m2n2", "m2n3"]]);
+  assert.deepEqual(seek(8.5), [4, []]);
+  assert.deepEqual(seek(0), [0, ["m0n0"]]);
+});
+
+it("mantiene la escritura al desplazar una pista y omitir las teclas imposibles de la otra", async () => {
+  const score = await importScore(example("xml"));
+  const original = score.song.tracks.flatMap(t => t.notes);
+  const { notes, omitted } = adaptNotesToRange(original, { lo: 48, hi: 59 });
+  const follower = scoreFollower(score, notes, omitted, false);
+  assert.equal(follower.adaptation.get("m1n3"), "omitted");
+  for (const id of ["m0n0", "m1n0", "m1n1", "m1n2", "m2n0"]) {
+    assert.equal(follower.adaptation.get(id), -1);
+  }
+  let now = 0;
+  const engine = new PracticeEngine(notes, { now: () => now, chordWindowMs: Infinity });
+  engine.start();
+  engine.noteOn(55);
+  assert.equal(follower.locate(engine.getSnapshot()).visitIndex, 0);
+  now = 500;
+  engine.noteOn(50);
+  engine.pause();
+  now += 900;
+  engine.resume();
+  engine.update();
+  const partial = follower.locate(engine.getSnapshot());
+  assert.deepEqual([...partial.highlights], [["m1n0", "matched"], ["m1n1", "pending"]]);
+  engine.noteOn(54);
+  assert.equal(engine.getSnapshot().completedNotes, 3);
+  assert.equal(score.part.measures[1].events[0].pitch?.midi, 62);
+  assert.equal(original[1].midi, 62);
+});
 
 it("normaliza divisiones, conserva la voz más larga y toma 120 BPM sin indicación", async () => {
   const three = "<attributes><divisions>3</divisions></attributes>" + note.repeat(3);

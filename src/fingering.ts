@@ -12,6 +12,8 @@ export interface Fingering {
 export interface SongFingering {
   manual: Map<string, Fingering | null>;
   automatic: Map<string, Fingering>;
+  written?: Map<string, Fingering>;
+  trackOf?: Map<string, number>;
   // Solo es seguro regenerar una pista completa si conocemos la mano elegida.
   wholeTracks?: Map<number, KeyRange & { hand: GenerationHand }>;
 }
@@ -19,12 +21,16 @@ export interface SongFingering {
 export const DEMO_FINGERING_KEY = "demo-1";
 
 export function midiFingeringKey(data: ArrayBuffer): string {
+  return fileKey(data, "midi");
+}
+
+export function fileKey(data: ArrayBuffer, format: "midi" | "score"): string {
   // FNV-1a de 64 bits sobre el archivo, independiente de su nombre.
   let hash = 0xcbf29ce484222325n;
   for (const byte of new Uint8Array(data)) {
     hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
   }
-  return `midi-${hash.toString(16)}`;
+  return `${format}-${hash.toString(16)}`;
 }
 
 export function indexFingeringNotes(tracks: readonly ParsedTrack[]): void {
@@ -120,8 +126,9 @@ export function serializeSongFingering({ manual, automatic, wholeTracks }: SongF
   });
 }
 
-export function visibleFingering({ manual, automatic }: SongFingering): Map<string, Fingering> {
+export function visibleFingering({ manual, automatic, written }: SongFingering): Map<string, Fingering> {
   const visible = new Map(automatic);
+  written?.forEach((value, id) => visible.set(id, value));
   for (const [id, edit] of manual) {
     if (edit) visible.set(id, edit);
     else visible.delete(id);

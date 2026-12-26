@@ -4,6 +4,10 @@ import pkg from "@tonejs/midi";
 import { BackupError, decodeBackup, encodeBackup, planImport, type Collection } from "../src/backup";
 import { midiFingeringKey } from "../src/fingering";
 import { storageBytes } from "../src/backupStore";
+import { readFileSync } from "node:fs";
+import { decodeLibraryBackup } from "../src/backup";
+import { importScore } from "../src/musicxml/import";
+import { ScorePractice } from "../src/musicxml/practice";
 
 const { Midi } = pkg as unknown as typeof import("@tonejs/midi");
 
@@ -23,6 +27,55 @@ function fixture(pitch = 60): Collection {
 }
 
 describe("Respaldo de MIDICoach", () => {
+  async function mixed(ext: string) {
+    const data = fixture();
+    const bytes = Uint8Array.from(readFileSync(new URL("../examples/piano." + ext, import.meta.url))).buffer;
+    const fileName = "obra." + ext;
+    const practice = new ScorePractice(await importScore(new File([bytes], fileName)));
+    const { id } = practice;
+    data.songs.push({ id, savedAt: 42, fileName, format: ext === "mxl" ? "mxl" : "musicxml",
+      data: bytes, name: practice.song.name, notes: 13 });
+    data.scores = [{ id, value: { hands: ["right", "left"], tracks: [1], rate: 0.75, rhythm: false,
+      display: "both", section: { first: 3, last: 4, repeat: true }, accompaniment: false,
+      listen: null, countIn: false, resume: true } }];
+    data.points.push({ id, value: { time: 6.5, tracks: [1], rate: 0.75, countIn: false, sessionId: "score1",
+      section: { from: 4.5, to: 8.5, repeat: true }, errors: 0,
+      report: { completed: 1, wrong: 0, timeouts: 0, laps: 0, passages: [] } } });
+    const correction = { hand: "right", finger: 5 };
+    data.fingers.push({ id, value: JSON.stringify({ manual: { "0:2": correction, "0:5": correction }, automatic: {} }) });
+    return data;
+  }
+
+  for (const ext of ["mxl", "xml", "musicxml"]) {
+    it("restaura " + ext + " junto al MIDI antiguo sin alterar los originales", async () => {
+      const data = await mixed(ext);
+      const restored = await decodeLibraryBackup(encodeBackup(data));
+      assert.deepEqual(restored, data);
+      assert.deepEqual(await decodeLibraryBackup(encodeBackup(fixture())), fixture());
+      const changed = structuredClone(data);
+      changed.scores![0].value.display = "sheet";
+      assert.equal(planImport(data, changed, false).conflicts.length, 1);
+      assert.deepEqual(planImport(data, changed, true).updates.scores, changed.scores);
+    });
+  }
+
+  it("rechaza formatos, identidades, recorridos, voces, digitación y posiciones ajenas a la partitura", async () => {
+    const data = await mixed("mxl");
+    for (const alter of [
+      (c: Collection) => { c.songs[1].format = "musicxml"; },
+      (c: Collection) => { c.songs[1].data = new ArrayBuffer(10); },
+      (c: Collection) => { c.songs[1].id = "score-ff"; },
+      (c: Collection) => { c.scores![0].value.section!.last = 5; },
+      (c: Collection) => { c.scores![0].value.tracks = [2]; },
+      (c: Collection) => { c.scores![0].value.listen = 9; },
+      (c: Collection) => { c.fingers[1].value = c.fingers[1].value.replace("0:5", "4:2"); },
+      (c: Collection) => { c.points[1].value.time = 6; },
+    ]) {
+      const copy = structuredClone(data);
+      alter(copy);
+      await assert.rejects(decodeLibraryBackup(encodeBackup(copy)), BackupError);
+    }
+  });
   it("conserva los fallos exactos y rechaza duplicados, tiempos fuera del tramo y totales incoherentes", () => {
     const data = fixture();
     const s = data.sessions[0];

@@ -37,6 +37,7 @@ export class PracticeEngine {
   private readonly leadInSec: number;
   private readonly countInBeatSec: number;
   private readonly repeat: boolean;
+  private readonly passage?: EngineOptions["passage"];
   private readonly rhythm?: RhythmJudge;
   private readonly listeners = new Set<Listener>();
 
@@ -49,7 +50,7 @@ export class PracticeEngine {
   private matched = new Map<number, number>();
   private chordStart: number | null = null;
   private sequentialChord = false;
-  private repeatingAtEnd = false;
+  private playingTail = false;
   private rate = 1;
 
   constructor(notes: readonly NoteEvent[], options: EngineOptions = {}) {
@@ -60,6 +61,7 @@ export class PracticeEngine {
     const beat = options.countInBeatSec ?? 0;
     this.countInBeatSec = Number.isFinite(beat) && beat > 0 ? beat : 0;
     this.repeat = options.repeat ?? false;
+    this.passage = options.passage;
     if (options.rhythm) this.rhythm = new RhythmJudge();
     this.groups = groupNotes(notes, (options.groupToleranceMs ?? 30) / 1000);
     this.totalNotes = this.groups.reduce((sum, g) => sum + g.notes.length, 0);
@@ -123,7 +125,8 @@ export class PracticeEngine {
     if (this.state !== "running" && this.state !== "waiting") return;
     this.stateBeforePause = this.state;
     this.clock.pause();
-    this.clearChord();
+    // Una ventana ilimitada permite continuar el acorde después de consultar la partitura.
+    if (this.chordWindowMs !== Infinity) this.clearChord();
     this.setState("paused");
   }
 
@@ -150,7 +153,8 @@ export class PracticeEngine {
       return;
     }
     if (this.state === "running" && this.clock.atCeiling()) {
-      if (this.repeatingAtEnd) {
+      if (this.playingTail) {
+        if (!this.repeat) return this.finish();
         this.resetProgress();
         this.emit({ type: "loopRestarted" });
         if (!this.clock.atCeiling()) return;
@@ -168,7 +172,7 @@ export class PracticeEngine {
   acceptingGroup(): NoteGroup | null {
     if (this.state !== "running" && this.state !== "waiting") return null;
     const group = this.groups[this.index];
-    if (!group || this.repeatingAtEnd) return null;
+    if (!group || this.playingTail) return null;
     const time = this.clock.getTime();
     if (this.countInRemaining(time) > 0) return null;
     const msToGroup = (group.time - time) * 1000 / this.rate;
@@ -182,7 +186,7 @@ export class PracticeEngine {
       // MIDI y PointerEvent comparten el origen temporal de performance.now().
       const delay = Math.max(0, this.now() - timestamp);
       const time = this.clock.getTime() - delay * this.rate / 1000;
-      if (this.countInRemaining(time) || this.repeatingAtEnd) return;
+      if (this.countInRemaining(time) || this.playingTail) return;
       const hit = this.rhythm.press(this.groups, this.index, midi, time, this.rate);
       if (hit) {
         if (hit.type === "wrongNote") this.errors++;
@@ -191,7 +195,7 @@ export class PracticeEngine {
       this.update();
       return;
     }
-    if (this.repeatingAtEnd) return;
+    if (this.playingTail) return;
     this.update();
     const group = this.acceptingGroup();
     if (!group) return;
@@ -243,8 +247,9 @@ export class PracticeEngine {
 
   private updateRhythm(time: number): void {
     if (!this.rhythm) return;
-    if (this.repeatingAtEnd) {
-      if (time < this.groups[this.groups.length - 1].time + REPEAT_TAIL_SEC) return;
+    if (this.playingTail) {
+      if (time < this.endTime()) return;
+      if (!this.repeat) return this.finish();
       this.resetProgress();
       this.emit({ type: "loopRestarted" });
       return;
@@ -259,19 +264,25 @@ export class PracticeEngine {
       this.index++;
       this.emit({ type: "groupCompleted", group, ...result });
     }
-    if (this.repeat) this.repeatingAtEnd = true;
-    else {
-      this.clock.pause();
-      this.setState("finished");
-      this.emit({ type: "finished" });
-    }
+    if (this.repeat || (this.passage && time < this.endTime())) this.playingTail = true;
+    else this.finish();
+  }
+
+  private endTime() {
+    return this.passage?.to ?? this.groups[this.groups.length - 1].time + REPEAT_TAIL_SEC;
+  }
+
+  private finish() {
+    this.clock.pause();
+    this.setState("finished");
+    this.emit({ type: "finished" });
   }
 
   private resetProgress(): void {
     this.index = 0;
     this.completedNotes = 0;
     this.errors = 0;
-    this.repeatingAtEnd = false;
+    this.playingTail = false;
     this.rhythm?.reset();
     this.clearChord();
     this.arm();
@@ -281,8 +292,10 @@ export class PracticeEngine {
     const first = this.groups[0];
     // Evita esperar un silencio largo antes de la primera nota.
     let start = first ? Math.max(0, first.time - this.leadInSec) : 0;
-    if (first && this.rhythm) start = first.time - RHYTHM_LEAD_SEC;
-    if (first && this.countInBeatSec > 0) start = first.time - COUNT_IN_BEATS * this.countInBeatSec;
+    if (this.passage) start = this.passage.from;
+    const entry = this.passage?.from ?? first?.time ?? 0;
+    if (first && this.rhythm) start = entry - RHYTHM_LEAD_SEC;
+    if (first && this.countInBeatSec > 0) start = entry - COUNT_IN_BEATS * this.countInBeatSec;
     this.clock.seek(start);
     this.clock.setCeiling(first && !this.rhythm ? first.time : Infinity);
   }
@@ -290,7 +303,8 @@ export class PracticeEngine {
   private countInRemaining(time: number): number {
     const first = this.groups[0];
     if (!first || this.index !== 0 || this.countInBeatSec === 0) return 0;
-    return Math.max(0, Math.min(COUNT_IN_BEATS, Math.ceil((first.time - time) / this.countInBeatSec - 1e-9)));
+    const entry = this.passage?.from ?? first.time;
+    return Math.max(0, Math.min(COUNT_IN_BEATS, Math.ceil((entry - time) / this.countInBeatSec - 1e-9)));
   }
 
   private completeGroup(group: NoteGroup): void {
@@ -301,15 +315,13 @@ export class PracticeEngine {
 
     const next = this.groups[this.index];
     if (!next) {
-      if (this.repeat) {
-        this.repeatingAtEnd = true;
-        this.clock.setCeiling(group.time + REPEAT_TAIL_SEC);
+      if (this.repeat || this.passage) {
+        this.playingTail = true;
+        this.clock.setCeiling(this.endTime());
         this.setState("running");
         return;
       }
-      this.clock.pause();
-      this.setState("finished");
-      this.emit({ type: "finished" });
+      this.finish();
       return;
     }
     // Re-ancla en el punto exacto de la nota y libera hasta la siguiente.

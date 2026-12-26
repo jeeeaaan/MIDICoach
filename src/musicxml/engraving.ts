@@ -11,7 +11,8 @@ function displayDocument(score: ImportedScore) {
   const doc = new DOMParser().parseFromString(score.xml, "application/xml");
   if (doc.documentElement.localName !== "score-partwise") throw new Error("MusicXML");
   doc.doctype?.remove();
-  for (const image of doc.querySelectorAll("image, credit-image, link, part-link, opus")) image.remove();
+  // La capa editable representa la digitación una sola vez, incluida la que viene del archivo.
+  for (const item of doc.querySelectorAll("image, credit-image, link, part-link, opus, fingering")) item.remove();
   for (const item of doc.querySelectorAll("[color], [font-family]")) {
     item.removeAttribute("color");
     item.removeAttribute("font-family");

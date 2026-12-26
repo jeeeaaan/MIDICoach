@@ -13,6 +13,11 @@ import { demoSong, microphoneExercise } from "./demo";
 import { previewRepetitions } from "./fingeringRepetitions";
 import { setupFullscreen } from "./fullscreen";
 import { setupNavigation } from "./navigation";
+import type { ImportedScore } from "./musicxml/model";
+import { scoreFollower } from "./musicxml/follow";
+import { ScorePractice, visitAt, visitLabel } from "./musicxml/practice";
+import { canResume, readSettings, settingsKey, validFingers, validPoint, type ScoreSettings } from "./musicxml/settings";
+import { renderScoreHands } from "./scoreHands";
 import {
   DEMO_FINGERING_KEY,
   fingeringStorageKey,
@@ -44,7 +49,7 @@ import { passageErrors, PracticeReport } from "./practiceReport";
 import { MATCH_MS, ON_TIME_MS } from "./motor/rhythm";
 import { readPoint, writePoint, type ResumePoint } from "./resume";
 import { setupLibrary } from "./library";
-import { saveSession, transaction, type LibrarySong, type Session } from "./libraryStore";
+import { saveSession, transaction, type CurrentSong, type LibrarySong, type Session } from "./libraryStore";
 import { inputs, practiceKey } from "./history";
 import { errorLabels, passageTrends } from "./passageReview";
 import { ProgressTracker, rhythmErrors, rhythmSummary, type PracticeInput, type Progress } from "./practiceProgress";
@@ -204,6 +209,13 @@ let unsubscribe: (() => void) | null = null;
 let songRequest = 0;
 let currentMidi: LibrarySong | null = null;
 let currentSongId = "";
+let activeScore: ScorePractice | undefined;
+let scoreMeasures = new Set<number>();
+let refreshScoreBacking: (() => void) | undefined;
+let scorePoint: ResumePoint | null = null;
+let scoreResume = false;
+let lastListenSave = 0;
+let lastScoreSettings = "";
 let sessionId = "";
 const resumePrompt = $("resumePrompt");
 let storageWarning = false;
@@ -266,34 +278,171 @@ function restoreFingering(songKey: string) {
   fingerings = visibleFingering(songFingering);
 }
 
-function loadSong(next: ParsedSong, songKey: string, file?: { data: ArrayBuffer; fileName: string }): void {
+function currentScoreSettings() {
+  if (!activeScore || !engine) return;
+  const scope = $<HTMLSelectElement>("practiceScope").value;
+  const first = $<HTMLSelectElement>("practiceStart").selectedIndex;
+  const last = $<HTMLSelectElement>("practiceEnd").selectedIndex;
+  const settings: ScoreSettings = {
+    display: $<HTMLSelectElement>("scoreDisplay").value as ScoreSettings["display"],
+    hands: activeScore.voices.map(v => v.hand ?? null),
+    tracks: [...selectedTracks], accompaniment: activeScore.accompaniment,
+    rhythm: els.rhythm.checked, rate: practiceRate, countIn: els.practiceCountIn.checked,
+    section: scope === "song" || first < 0 || last < first ? null : { first, last, repeat: scope === "repeat" },
+    listen: engine instanceof ListenEngine ? engine.getSnapshot().time : null,
+    resume: scoreResume,
+  };
+  return JSON.stringify(settings);
+}
+
+function saveScoreSettings() {
+  try {
+    const serialized = currentScoreSettings();
+    if (!serialized || serialized === lastScoreSettings) return;
+    localStorage.setItem(settingsKey(currentSongId), serialized);
+    lastScoreSettings = serialized;
+  } catch {
+    if (!storageWarning) say(msg("No se pudieron guardar los ajustes de la partitura en este navegador."), "info");
+    storageWarning = true;
+  }
+}
+
+function restoreScore(practice: ScorePractice) {
+  const settings = readSettings(practice.id, practice);
+  const point = readPoint(practice.id);
+  lastScoreSettings = "";
+  $<HTMLSelectElement>("scoreDisplay").value = settings?.display ?? "sheet";
+  document.body.dataset.scoreDisplay = settings?.display ?? "sheet";
+  scorePoint = point && validPoint(practice, point) ? point : null;
+  scoreResume = !!(settings && scorePoint && canResume(practice, settings, scorePoint));
+  if (settings) {
+    practice.voices.forEach((voice, i) => { voice.hand = settings.hands[i] ?? undefined; });
+    practice.accompaniment = settings.accompaniment;
+    practice.refreshWritten();
+  }
+  fingeringKey = fingeringStorageKey(practice.id);
+  try {
+    const saved = readSongFingering(localStorage.getItem(fingeringKey), null, false);
+    if (validFingers(practice, saved)) Object.assign(practice.fingering, saved);
+  } catch { /* El archivo y la edición en memoria siguen disponibles. */ }
+  return settings;
+}
+
+// Al cambiar de formato reutilizamos el punto de práctica.
+function rememberSession() {
+  if (!song || !engine) return;
+  const snap = engine.getSnapshot();
+  return {
+    song, id: currentSongId, file: currentMidi, score: activeScore, mode, rhythm: els.rhythm.checked,
+    tracks: [...selectedTracks], rate: practiceRate,
+    point: snap.state === "paused" && mode === "practice" ? sessionPoint() : null,
+    listen: mode === "listen" ? snap : null,
+  };
+}
+type SavedSession = ReturnType<typeof rememberSession>;
+let savedMidi: SavedSession;
+let savedScore: SavedSession;
+
+function switchFormat(score?: ImportedScore) {
+  if (activeScore?.score === score) return;
+  if (score) {
+    songRequest++;
+    if (!activeScore) savedMidi = rememberSession();
+    else pauseSession();
+    const saved = savedScore?.score?.score === score ? savedScore : undefined;
+    savedScore = undefined;
+    const practice = saved?.score ?? new ScorePractice(score);
+    loadSong(practice.song, practice.id, undefined, practice, saved);
+  } else if (savedMidi) {
+    loadSong(savedMidi.song, savedMidi.id, savedMidi.file ?? undefined, undefined, savedMidi);
+  } else {
+    savedScore = rememberSession();
+    activeScore = undefined;
+    song = null;
+    currentSongId = "";
+    mode = "practice";
+    els.rhythm.checked = false;
+    $("welcome").append($("songActions"));
+    $("welcome").hidden = false;
+    document.body.classList.add("empty-session");
+    rebuildEngine();
+    stage.setNotes([], []);
+    audio.setBacking([]);
+    updateModeControls();
+    updateAudioControls();
+  }
+}
+
+function loadSong(next: ParsedSong, songKey: string, file?: { data: ArrayBuffer; fileName: string },
+  score?: ScorePractice, saved?: SavedSession): void {
+  if (activeScore && !score) {
+    savedScore = rememberSession();
+    savedMidi = undefined;
+  }
+  activeScore = score;
+  setBarPicker(false);
+  const settings = score && restoreScore(score);
+  const point = saved?.point ?? (score && scoreResume && settings?.listen === null ? scorePoint : null);
+  if (saved || score) {
+    mode = saved?.mode ?? (settings?.listen != null ? "listen" : "practice");
+    els.rhythm.checked = saved?.rhythm ?? settings?.rhythm ?? false;
+    practiceRate = saved?.rate ?? settings?.rate ?? 1;
+    els.practiceSpeed.value = String(practiceRate);
+    if ((inRhythm() || mode === "listen") && inputMode === "mic") setInputMode("midi");
+  }
   currentSongId = songKey;
-  currentMidi = file ? { ...file, id: songKey, name: next.name, notes: next.totalNotes, savedAt: 0 } : null;
+  currentMidi = file ? { ...file, format: "midi", id: songKey, name: next.name, notes: next.totalNotes, savedAt: 0 } : null;
   audio.stopPreview();
   if (!song) {
     $("songHeading").append($("songActions"));
     $("welcome").hidden = true;
     document.body.classList.remove("empty-session");
   }
-  indexFingeringNotes(next.tracks);
-  restoreFingering(songKey);
+  if (score) {
+    songFingering = score.fingering;
+    fingerings = visibleFingering(songFingering);
+  } else {
+    indexFingeringNotes(next.tracks);
+    restoreFingering(songKey);
+  }
   song = next;
   selectOptionsPanel("tracks");
-  practiceSection.reset();
-  els.practiceCountIn.checked = false;
+  practiceSection.reset(score?.score ?? null);
+  if (settings?.section) {
+    const { first, last, repeat } = settings.section;
+    practiceSection.selectVisits(first, last, repeat);
+  }
+  els.practiceCountIn.checked = point?.countIn ?? settings?.countIn ?? false;
   programByTrack.clear();
   for (const t of next.tracks) programByTrack.set(t.index, t.program);
   selectedTracks.clear();
-  const first = next.tracks[0];
-  if (first) selectedTracks.add(first.index);
+  const tracks = saved?.tracks ?? settings?.tracks;
+  for (const track of next.tracks) {
+    if (tracks ? tracks.includes(track.index) : score || !selectedTracks.size) selectedTracks.add(track.index);
+  }
   renderSongInfo();
   renderTracks();
-  rebuildEngine();
-  offerResume();
+  buildSession(point ?? undefined);
+  const listenTime = saved?.listen?.time ?? settings?.listen;
+  if (listenTime != null && engine instanceof ListenEngine) {
+    if (saved?.listen ? saved.listen.state === "paused" : listenTime > 0) {
+      engine.start();
+      engine.pause();
+    }
+    engine.seek(listenTime);
+    audio.seek(listenTime);
+  }
+  if (!point) offerResume();
+  updateAudioControls();
+  updatePanel(engine?.getSnapshot() ?? null);
+}
+
+function sessionPoint() {
+  return activeScore ? scorePoint : readPoint(currentSongId);
 }
 
 function offerResume(): void {
-  const point = readPoint(currentSongId);
+  const point = sessionPoint();
   resumePrompt.hidden = !point || mode !== "practice";
   if (!point) return;
   const part = point.section ? (point.section.repeat ? msg("Repetición") : msg("Tramo")) : msg("Canción");
@@ -302,6 +451,11 @@ function offerResume(): void {
 }
 
 function persistPoint(point: ResumePoint | null): void {
+  if (activeScore) {
+    scorePoint = point;
+    scoreResume = !!point;
+    saveScoreSettings();
+  }
   if (!writePoint(currentSongId, point) && !storageWarning) {
     storageWarning = true;
     say(msg("No se pudo actualizar el punto de práctica. Revisa el almacenamiento del navegador."), "info");
@@ -309,7 +463,7 @@ function persistPoint(point: ResumePoint | null): void {
 }
 
 $("continuePractice").addEventListener("click", () => {
-  const point = readPoint(currentSongId);
+  const point = sessionPoint();
   if (!song || !point || !point.tracks.every(id => song?.tracks.some(t => t.index === id))) {
     resumePrompt.hidden = true;
     say(msg("El punto guardado ya no está disponible."), "info");
@@ -355,6 +509,7 @@ function buildBacking(omitted: readonly NoteEvent[]): PlayableNote[] {
   const out: PlayableNote[] = [];
   // Las notas de tu pista que no caben en el teclado no se esperan, pero siguen sonando con la canción.
   for (const n of omitted) out.push(playable(n, programByTrack.get(n.track ?? -1) ?? 0, false));
+  if (activeScore && !activeScore.accompaniment) return out;
   for (const t of song.tracks) {
     if (selectedTracks.has(t.index)) continue;
     for (const n of t.notes) out.push(playable(n, t.program, false));
@@ -379,8 +534,9 @@ function updateAudioControls(): void {
   $("metronomeHint").textContent = !SongAudio.supported() ? msg("Este navegador no admite Web Audio.") :
     inputMode === "mic" ? msg("Usa audífonos para que el micrófono no detecte el clic.") :
     msg("Sigue el pulso del MIDI aunque el audio de la canción esté apagado.");
+  const canHearPractice = physicalConnected || inRhythm() || !!activeScore;
   const available =
-    SongAudio.supported() && (mode === "listen" || ((physicalConnected || inRhythm()) && inputMode === "midi"));
+    SongAudio.supported() && (mode === "listen" || (canHearPractice && inputMode === "midi"));
   if (!available && (audio.enabled || els.audio.checked)) audio.disable();
   els.audio.disabled = !available;
   if (!available) els.audio.checked = false;
@@ -394,7 +550,7 @@ function updateAudioControls(): void {
       ? msg("Escucha todas las pistas por las bocinas o audífonos, sin necesidad de un piano MIDI")
       : inputMode === "mic"
         ? msg("No disponible con el micrófono (evita el eco)")
-        : physicalConnected || inRhythm()
+        : canHearPractice
           ? msg("Escucha la canción por las bocinas o audífonos de la computadora")
           : msg("Conecta un teclado MIDI para activar el audio");
   $("audioHint").textContent = available ? "" : els.audioLabel.title;
@@ -461,7 +617,7 @@ function setRange(range: KeyRange, persist: boolean): void {
   const offered = !resumePrompt.hidden;
   const active = engine instanceof PracticeEngine && ["paused", "running", "waiting"].includes(engine.getSnapshot().state);
   if (active) checkpoint?.();
-  const point = active ? readPoint(currentSongId) : null;
+  const point = active ? sessionPoint() : null;
   keyRange = range;
   if (persist) saveRange(deviceName, range);
   renderKeysSelect();
@@ -494,7 +650,7 @@ function showAdaptation(report: AdaptationReport): void {
     }
   }
   const text = msg("Canción adaptada a tu teclado de {0}: {1}.", describeRange(keyRange), parts.join("; "));
-  els.adapt.textContent = text;
+  els.adapt.textContent = text + (activeScore && report.adaptedNotes ? " " + msg("En violeta, notas desplazadas por octavas.") : "");
   els.adapt.hidden = false;
 }
 
@@ -522,7 +678,7 @@ els.calibrate.addEventListener("click", () => {
     if (s === "running" || s === "waiting") engine.pause();
   }
   calibration = { step: "low", low: 0 };
-  navigation.showMidi();
+  if (!navigation.inSession()) navigation.showMidi();
   setSettingsOpen(false);
   els.calibrate.textContent = msg("Cancelar calibración");
   say(msg("Calibración: pulsa en tu piano la tecla MÁS GRAVE (la de más a la izquierda)."), "info");
@@ -551,6 +707,7 @@ function calibrationKey(midi: number): void {
 }
 
 function trackTitle(track: ParsedTrack) {
+  if (activeScore) return activeScore.title(track.index);
   if (track.unnamed) return msg("Pista {0}", track.index + 1);
   if (currentSongId === DEMO_FINGERING_KEY) {
     return track.name === "Mano izquierda (acordes)" ? msg("Mano izquierda (acordes)") : msg("Mano derecha (melodía)");
@@ -573,6 +730,14 @@ function renderSongInfo(): void {
 function renderTracks(): void {
   els.tracks.replaceChildren();
   if (!song) return;
+  if (activeScore && mode === "practice") {
+    renderScoreHands(els.tracks, activeScore, selectedTracks, () => {
+      fingerings = visibleFingering(songFingering);
+      renderTracks();
+      rebuildEngine();
+    }, () => { refreshScoreBacking?.(); saveScoreSettings(); });
+    return;
+  }
   for (const t of song.tracks) {
     const label = document.createElement("label");
     label.className = "chip";
@@ -599,10 +764,13 @@ function renderTracks(): void {
 }
 
 function rebuildEngine(): void {
+  if (activeScore && mode === "practice") scoreResume = false;
   buildSession();
+  saveScoreSettings();
 }
 
 function buildSession(point?: ResumePoint): void {
+  refreshScoreBacking = undefined;
   checkpoint = null;
   progress = null;
   resumePrompt.hidden = true;
@@ -626,10 +794,17 @@ function buildSession(point?: ResumePoint): void {
   showAdaptation(report);
 
   const section = mode === "practice" ? practiceSection.select(notes, point?.section) : null;
+  scoreMeasures = new Set();
+  if (activeScore && section?.visits) {
+    const [a, b] = section.visits;
+    for (let i = a; i <= b; i++) scoreMeasures.add(activeScore.score.visits[i].measureIndex);
+  }
+  refreshScoreMarks();
   $("clearSection").hidden = !section;
   $("lapStat").hidden = !section?.repeat;
   const sessionNotes = section?.notes ?? notes;
-  const inSection = (note: { time: number }) => !section || (note.time >= section.from && note.time <= section.to);
+  const inSection = (note: { time: number }) => !section ||
+    (note.time >= section.from && (section.visits ? note.time < section.to : note.time <= section.to));
   const sessionOmitted = section ? omitted.filter(inSection) : omitted;
   const countInBeatSec = section && els.practiceCountIn.checked ? song.beats.beatSecondsAt(section.from) : undefined;
   let next: PracticeEngine | ListenEngine;
@@ -640,6 +815,10 @@ function buildSession(point?: ResumePoint): void {
   } else {
     const practice = new PracticeEngine(sessionNotes, {
       rhythm: inRhythm(),
+      passage: activeScore ? { from: section?.from ?? 0, to: section?.to ?? song.durationSec } : undefined,
+      groupToleranceMs: activeScore ? 0 : undefined,
+      // En lectura libre se puede consultar la otra vista entre dos teclas del acorde.
+      chordWindowMs: activeScore && !inRhythm() ? Infinity : undefined,
       repeat: section?.repeat,
       leadInSec: section ? 0 : undefined,
       countInBeatSec,
@@ -648,7 +827,7 @@ function buildSession(point?: ResumePoint): void {
     const tracker = new ProgressTracker({
       rhythm: inRhythm(),
       tracks: [...selectedTracks], range: keyRange, countIn: Boolean(section && els.practiceCountIn.checked),
-      section: section ? { from: section.from, to: section.to } : null,
+      section: section ? { from: section.from, to: section.to, ...(section.visits && { visits: section.visits }) } : null,
     });
     progress = tracker;
     practice.setSequentialChord(inputMode === "mic" && els.micSequential.checked);
@@ -679,9 +858,13 @@ function buildSession(point?: ResumePoint): void {
     };
     next = practice;
     audio.setUserPrograms([...selectedTracks].map((i) => programByTrack.get(i) ?? 0));
-    const backing = buildBacking(sessionOmitted);
     const pianoNotes = sessionNotes.filter(n => isSampledPiano(programByTrack.get(n.track ?? -1) ?? 0));
-    audio.setBacking(section ? backing.filter(inSection) : backing, pianoNotes, practice.getSnapshot().time);
+    const prepareBacking = () => {
+      const backing = buildBacking(sessionOmitted);
+      audio.setBacking(section ? backing.filter(inSection) : backing, pianoNotes, practice.getSnapshot().time);
+    };
+    prepareBacking();
+    if (activeScore) refreshScoreBacking = prepareBacking;
     unsubscribe = practice.subscribe((ev) => {
       if (ev.type === "stateChange" && ev.state === "paused") syncAudio(practice.getSnapshot());
       if (ev.type === "stateChange" || ev.type === "loopRestarted") tracker.sync(practice.getSnapshot(), practiceRate);
@@ -727,10 +910,16 @@ function buildSession(point?: ResumePoint): void {
   engine = next;
   audio.setClickTrack({
     beats: song.beats, from: section?.from ?? 0, countInBeatSec,
-    to: mode === "listen" ? song.durationSec - 1e-5 : next.groups.at(-1)?.time ?? 0,
+    to: activeScore ? (section?.to ?? song.durationSec) - 1e-5 :
+      mode === "listen" ? song.durationSec - 1e-5 : next.groups.at(-1)?.time ?? 0,
   });
   updateMicRange();
   stage.setNotes(sessionNotes, next.groups, sessionOmitted, notes);
+  navigation.viewer?.setFollower(activeScore
+    ? scoreFollower(activeScore.score, notes, omitted, mode === "listen" || inRhythm(), section?.visits) : undefined);
+  if (activeScore && mode === "practice" && !sessionNotes.length) {
+    say(msg("No hay notas tocables en este tramo. Cambia las voces, el rango o los compases."), "info");
+  }
   els.play.disabled = false;
   els.restart.disabled = false;
   updateModeControls();
@@ -752,7 +941,7 @@ function updateModeControls(): void {
   if (mode === "listen") selectOptionsPanel("tracks");
   els.tracks.setAttribute("aria-label", mode === "listen" ? msg("Pistas de la canción") : msg("Pistas a practicar"));
   els.practiceSpeed.hidden = mode !== "practice" || !song;
-  els.listenAudio.hidden = mode !== "listen";
+  els.listenAudio.hidden = mode !== "listen" && !activeScore;
   els.listenTime.hidden = mode !== "listen";
   els.pct.hidden = mode === "listen";
   $("errorStat").hidden = mode === "listen";
@@ -761,6 +950,9 @@ function updateModeControls(): void {
   els.seek.disabled = mode !== "listen" || !song;
   els.seek.max = String(song?.durationSec ?? 0);
   els.editFingering.disabled = playableNotes.length === 0;
+  $("scoreSelectBar").hidden = mode !== "practice";
+  $("tracksChoice").textContent = activeScore ? msg("Manos y voces") : msg("Pistas");
+  $("releaseFingering").textContent = activeScore ? msg("Restaurar indicación original") : msg("Permitir sugerencia");
   const micOption = els.inputMode.querySelector<HTMLOptionElement>('option[value="mic"]');
   if (micOption) {
     if (!MicInput.supported()) micOption.title = msg("Este navegador no permite usar el micrófono");
@@ -772,6 +964,7 @@ function updateModeControls(): void {
     mode === "listen" ? msg("Posición y duración de la canción") : rhythm ? msg("Porcentaje de notas evaluadas") : msg("Porcentaje de notas completadas"),
   );
   for (const box of els.tracks.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) {
+    if (activeScore && mode === "practice") continue;
     box.disabled = mode === "listen";
     box.closest("label")?.setAttribute(
       "title",
@@ -785,6 +978,10 @@ function setMode(next: AppMode): void {
   checkpoint?.();
   if (next === "listen" && inputMode === "mic") setInputMode("midi");
   mode = next;
+  if (activeScore) {
+    setBarPicker(false);
+    renderTracks();
+  }
   pressed.clear();
   wrongUntil.clear();
   updateModeControls();
@@ -795,7 +992,7 @@ function setMode(next: AppMode): void {
 
 els.mode.addEventListener("change", () => setMode(els.mode.value === "listen" ? "listen" : "practice"));
 
-async function openFile(file: File): Promise<boolean> {
+async function openFile(file: File, expectedId?: string): Promise<boolean> {
   const request = ++songRequest;
   if (!/\.midi?$/i.test(file.name)) {
     say(msg("Selecciona un archivo con extensión .mid o .midi."), "error");
@@ -805,7 +1002,9 @@ async function openFile(file: File): Promise<boolean> {
     const data = await file.arrayBuffer();
     if (request !== songRequest) return false;
     const parsed = parseMidi(data, file.name);
-    loadSong(parsed, midiFingeringKey(data), { data, fileName: file.name });
+    const id = midiFingeringKey(data);
+    if (expectedId && expectedId !== id) return false;
+    loadSong(parsed, id, { data, fileName: file.name });
     navigation.showMidi();
     say(msg("Cargado: {0}.", parsed.name), "ok");
     return true;
@@ -819,12 +1018,32 @@ async function openFile(file: File): Promise<boolean> {
   }
 }
 
+function currentFile(): CurrentSong | null {
+  if (!activeScore) return currentMidi;
+  const { original } = activeScore.score;
+  return { data: original, id: activeScore.id, format: /\.mxl$/i.test(original.name) ? "mxl" : "musicxml",
+    fileName: original.name, name: activeScore.song.name, notes: activeScore.song.totalNotes, savedAt: 0 };
+}
+
 setupLibrary(() => {
   setSettingsOpen(false);
   audio.stopPreview();
   engine?.pause();
-}, () => currentMidi, openFile, (fingers, points) => {
+  saveScoreSettings();
+}, currentFile, async (file, info) => {
+  if (!info.format || info.format === "midi") return openFile(file, info.id);
+  if ((info.format === "mxl") !== /\.mxl$/i.test(file.name)) return false;
+  return await navigation.openScore?.(file, info.id) ?? false;
+}, (fingers, points) => {
+  if (savedScore && [...fingers, ...points].includes(savedScore.id)) savedScore = undefined;
   if (!song) return;
+  if (activeScore && [...fingers, ...points].includes(currentSongId)) {
+    const practice = new ScorePractice(activeScore.score);
+    loadSong(practice.song, practice.id, undefined, practice);
+    // Cerrar la pestaña después de borrar una obra no debe volver a crear sus ajustes.
+    lastScoreSettings = currentScoreSettings() ?? "";
+    return;
+  }
   if (points.includes(currentSongId)) loadSong(song, currentSongId, currentMidi ?? undefined);
   else if (fingers.includes(currentSongId)) {
     restoreFingering(currentSongId);
@@ -891,7 +1110,15 @@ const fullscreen = setupFullscreen(enterFullscreen, $("exitFullscreen"), () => {
 
 // ---------- Digitación ----------
 
+function refreshScoreMarks() {
+  if (!activeScore) return;
+  const written = editingNote || els.showFingering.checked ? activeScore.writtenFingers(fingerings) : new Map();
+  navigation.viewer?.setMarks(written, scoreMeasures);
+}
+els.showFingering.addEventListener("change", refreshScoreMarks);
+
 function closeFingeringEditor(): void {
+  const wasEditing = !!editingNote;
   els.generationOptions.open = false;
   els.repetitionOptions.open = false;
   els.repetitionOptions.hidden = true;
@@ -908,6 +1135,10 @@ function closeFingeringEditor(): void {
   els.editFingering.textContent = msg("Editar digitación");
   els.editFingering.setAttribute("aria-expanded", "false");
   els.fingeringStatus.hidden = true;
+  if (wasEditing) {
+    navigation.viewer?.edit();
+    refreshScoreMarks();
+  }
 }
 
 function selectFingeringNote(): void {
@@ -915,9 +1146,14 @@ function selectFingeringNote(): void {
   if (!note?.sourceId) return;
   // La vista previa usa su propio tiempo para conservar la posición de práctica.
   editingNote = { time: note.time - 0.35, id: note.sourceId };
+  if (activeScore) {
+    navigation.viewer?.edit(activeScore.attacks.get(note.sourceId)?.writtenId);
+    refreshScoreMarks();
+  }
   const fingering = fingerings.get(note.sourceId);
   const trackName = song?.tracks.find((track) => track.index === note.track)?.name;
-  els.fingeringHand.value = fingering?.hand ?? (trackName?.startsWith("Mano izquierda") ? "left" : "right");
+  els.fingeringHand.value = fingering?.hand ?? activeScore?.voices[note.track!]?.hand ??
+    (trackName?.startsWith("Mano izquierda") ? "left" : "right");
   els.fingeringFinger.value = fingering ? String(fingering.finger) : "";
   els.releaseFingering.hidden = !songFingering.manual.has(note.sourceId);
 }
@@ -954,7 +1190,7 @@ function selectAutomaticHand(): void {
     const suggestion = songFingering.automatic.get(note.sourceId ?? "");
     if (suggestion) hands.add(suggestion.hand);
   }
-  const guess = track.name.startsWith("Mano izquierda") ? "left" : "right";
+  const guess = activeScore?.voices[track.index].hand ?? (track.name.startsWith("Mano izquierda") ? "left" : "right");
   els.automaticHand.value = saved?.hand ?? (hands.size > 1 ? "both" : hands.values().next().value ?? guess);
   fingeringMessage(!saved && hands.size && notes.length < track.noteCount
     ? msg("Hay notas fuera del teclado. Vuelve a generar la pista o el fragmento para adaptar las sugerencias.") : "");
@@ -1026,7 +1262,9 @@ $("previewRepetitions").addEventListener("click", renderRepetitions);
 els.applyRepetitions.addEventListener("click", () => {
   if (els.applyRepetitions.hidden) return;
   const { edits, changed } = repetitionPlan();
-  for (const [id, value] of edits) songFingering.manual.set(id, value);
+  for (const [id, value] of edits) {
+    for (const copy of activeScore?.copies(id) ?? [id]) songFingering.manual.set(copy, value);
+  }
   persistFingering(msg("Repeticiones actualizadas: {0}. Notas cambiadas: {1}.", changed, edits.size));
   selectFingeringNote();
 });
@@ -1038,7 +1276,9 @@ function renderEditorOptions(song: ParsedSong) {
   const format = secondsFormat(2);
   for (const [index, note] of editorNotes.entries()) {
     const seconds = format.format(note.time);
-    options.append(new Option(`${index + 1}. ${noteName(note.midi)} · ${seconds} s · ${trackNames.get(note.track ?? -1) ?? ""}`, note.sourceId));
+    const visit = activeScore?.attacks.get(note.sourceId!)?.visitIndex;
+    const label = activeScore && visit !== undefined ? visitLabel(activeScore.score, visit) : seconds + " s";
+    options.append(new Option(`${index + 1}. ${noteName(note.midi)} · ${label} · ${trackNames.get(note.track ?? -1) ?? ""}`, note.sourceId));
   }
   els.fingeringNote.replaceChildren(options);
   refreshMissingFingers();
@@ -1051,6 +1291,7 @@ els.editFingering.addEventListener("click", () => {
     return;
   }
   if (!song || !engine || mode !== "practice") return;
+  setBarPicker(false);
   const snap = engine.getSnapshot();
   if (snap.state === "running" || snap.state === "waiting") engine.pause();
   if (calibration) endCalibration();
@@ -1086,8 +1327,12 @@ function fingeringMessage(message: string): void {
 
 function persistFingering(message = ""): void {
   clearRepetitionPreview();
+  activeScore?.unifySuggestions();
   fingerings = visibleFingering(songFingering);
   refreshMissingFingers();
+  if (activeScore) {
+    refreshScoreMarks();
+  }
   try {
     localStorage.setItem(fingeringKey, serializeSongFingering(songFingering));
   } catch {
@@ -1101,7 +1346,9 @@ function saveFingering(): void {
   if (!editingNote) return;
   const finger = parseFinger(els.fingeringFinger.value);
   const hand = els.fingeringHand.value === "left" ? "left" : "right";
-  songFingering.manual.set(editingNote.id, finger === null ? null : { hand, finger });
+  for (const id of activeScore?.copies(editingNote.id) ?? [editingNote.id]) {
+    songFingering.manual.set(id, finger === null ? null : { hand, finger });
+  }
   persistFingering();
   els.releaseFingering.hidden = false;
 }
@@ -1113,7 +1360,7 @@ els.fingeringFinger.addEventListener("change", saveFingering);
 
 els.releaseFingering.addEventListener("click", () => {
   if (!editingNote) return;
-  songFingering.manual.delete(editingNote.id);
+  for (const id of activeScore?.copies(editingNote.id) ?? [editingNote.id]) songFingering.manual.delete(id);
   persistFingering();
   selectFingeringNote();
   els.fingeringFinger.focus();
@@ -1160,7 +1407,7 @@ function practicePress(practice: PracticeEngine, midi: number, source: PracticeI
 let lastKey: number | null = null;
 const heldKeys = new Map<number, Set<number>>();
 function noteOn(midi: number, source: "midi" | "screen", timestamp: number, channel: number, velocity = SCREEN_VELOCITY): void {
-  if (document.hidden || !navigation.inMidi()) return;
+  if (document.hidden || !navigation.inSession()) return;
   const channels = heldKeys.get(midi) ?? new Set<number>();
   if (channels.has(channel)) audio.releaseKey(channel, midi);
   channels.add(channel);
@@ -1224,7 +1471,7 @@ async function refreshMicDevices(): Promise<void> {
     }
     const selected = micLost ?? mic.deviceId;
     if (Array.from(els.micDevice.options).some(option => option.value === selected)) els.micDevice.value = selected;
-    if (navigation.inMidi() && micInfo.state === "disconnected" && micLost !== null && inputs.some(d => !micLost || d.deviceId === micLost)) {
+    if (navigation.inSession() && micInfo.state === "disconnected" && micLost !== null && inputs.some(d => !micLost || d.deviceId === micLost)) {
       switchMic(micLost);
     }
   } catch {
@@ -1281,7 +1528,7 @@ function setMicStatus(state: MicDisplayState, message: string): void {
 }
 
 function playMicNotes(midis: readonly number[]): void {
-  if (!navigation.inMidi() || inputMode !== "mic" || calibration || !(engine instanceof PracticeEngine)) return;
+  if (!navigation.inSession() || inputMode !== "mic" || calibration || !(engine instanceof PracticeEngine)) return;
   const group = engine.acceptingGroup();
   if (!group) return;
   const now = performance.now();
@@ -1402,7 +1649,7 @@ function setInputMode(next: InputMode): void {
 els.inputMode.addEventListener("change", () => {
   setInputMode(els.inputMode.value === "mic" ? "mic" : "midi");
   if (inputMode === "mic") {
-    navigation.showMidi();
+    if (!navigation.inSession()) navigation.showMidi();
     setSettingsOpen(false);
     els.micOptions.focus();
   }
@@ -1421,6 +1668,7 @@ els.micExercise.addEventListener("click", () => {
   openMicSettings(false);
   songRequest++;
   loadSong(microphoneExercise(), "mic-exercise-v1");
+  navigation.showMidi();
   say(msg("Pulsa Iniciar. En el último acorde mantén Do, Mi y Sol y añade La cuando llegue al teclado."), "info");
 });
 els.micCalibrate.addEventListener("click", () => {
@@ -1451,7 +1699,7 @@ const midiInput = new MidiInput({
   onNoteOn: (midi, velocity, timestamp, channel) => noteOn(midi, "midi", timestamp, channel, velocity / 127),
   onNoteOff: noteOff,
   onSustain: (channel, down) => {
-    if (!document.hidden && navigation.inMidi()) audio.setSustain(channel, down);
+    if (!document.hidden && navigation.inSession()) audio.setSustain(channel, down);
   },
   onStatus: (text, kind) => {
     say(text, kind);
@@ -1535,6 +1783,7 @@ els.practiceSpeed.addEventListener("change", () => {
     progress?.sync(engine.getSnapshot(), practiceRate);
   }
   checkpoint?.();
+  saveScoreSettings();
 });
 els.practiceCountIn.addEventListener("change", rebuildEngine);
 els.rhythm.addEventListener("change", () => {
@@ -1550,6 +1799,8 @@ function restartSession(): void {
   closeFingeringEditor();
   resetPracticeFeedback();
   engine?.reset();
+  saveScoreSettings();
+  if (activeScore) navigation.viewer?.rewind();
   audio.seek(engine?.getSnapshot().time ?? 0);
   pressed.clear();
   wrongUntil.clear();
@@ -1563,12 +1814,16 @@ els.restart.addEventListener("click", () => {
 els.seek.addEventListener("input", () => {
   if (mode !== "listen" || !(engine instanceof ListenEngine)) return;
   engine.seek(Number(els.seek.value));
+  if (activeScore && Number(els.seek.value) === 0) navigation.viewer?.rewind();
   audio.seek(engine.getSnapshot().time);
   syncAudio(engine.getSnapshot());
+  saveScoreSettings();
 });
 
 function togglePlay(): void {
   if (!engine || editingNote || mic.calibrating || (inputMode === "mic" && !mic.active)) return;
+  if (activeScore && mode === "practice" && !engine.totalNotes) return;
+  if (pickingBar) setBarPicker(false);
   audio.unlock();
   const state = engine.getSnapshot().state;
   if (state === "idle") {
@@ -1578,10 +1833,11 @@ function togglePlay(): void {
   else if (state === "running" || state === "waiting") engine.pause();
   else if (state === "paused") engine.resume();
   syncAudio(engine.getSnapshot());
+  saveScoreSettings();
 }
 
 window.addEventListener("keydown", (e) => {
-  if (e.code === "Space" && e.target === document.body && navigation.inMidi()) {
+  if (e.code === "Space" && e.target === document.body && navigation.inSession()) {
     e.preventDefault();
     togglePlay();
   }
@@ -1613,10 +1869,10 @@ window.addEventListener("keydown", (e) => {
   if (!els.settings.hidden) {
     setSettingsOpen(false);
     els.settingsBtn.focus();
-  } else if (navigation.inMidi() && !els.micSettings.hidden && !mic.calibrating) {
+  } else if (navigation.inSession() && !els.micSettings.hidden && !mic.calibrating) {
     openMicSettings(false);
     els.micOptions.focus();
-  } else if (navigation.inMidi() && !practiceOptions.hidden) {
+  } else if (navigation.inSession() && !practiceOptions.hidden) {
     setOptionsOpen(false);
     practiceOptionsTitle.focus();
   }
@@ -1631,13 +1887,15 @@ function pauseSession(): void {
   wrongUntil.clear();
   if (engine) {
     engine.pause();
+    saveScoreSettings();
     audio.tick("paused", engine.getSnapshot().time, null, mode === "practice" ? practiceRate : 1);
   }
 }
 
 const navigation = setupNavigation({
   showDemo,
-  leaveMidi() {
+  leaveSession() {
+    setBarPicker(false);
     songRequest++;
     fullscreen.leave();
     pauseSession();
@@ -1648,10 +1906,11 @@ const navigation = setupNavigation({
     }
     updatePanel(engine?.getSnapshot() ?? null);
   },
-  onChange(view) {
+  onChange(view, score) {
     setSettingsOpen(false);
-    els.micBar.hidden = inputMode !== "mic" || view !== "midi";
-    if (inputMode === "mic" && (view === "inicio" || view === "partitura")) {
+    if (view === "midi" || score) switchFormat(score);
+    els.micBar.hidden = inputMode !== "mic" || (view !== "midi" && !score);
+    if (inputMode === "mic" && (view === "inicio" || (view === "partitura" && !score))) {
       // Al regresar se reconecta explícitamente, sin capturar sonido en Inicio.
       micLost ??= mic.deviceId;
       deviceQuery++;
@@ -1663,6 +1922,57 @@ const navigation = setupNavigation({
     if (!els.micBar.hidden && !els.micRetry.hidden) return els.micRetry;
     return song && !els.play.disabled ? els.play : $("openMidi");
   },
+});
+
+let pickingBar = false;
+let firstVisit: number | undefined;
+function setBarPicker(enabled: boolean, start?: number) {
+  pickingBar = enabled;
+  firstVisit = start;
+  $("scoreViewport").classList.toggle("picking", enabled);
+  $("scoreSelectBar").setAttribute("aria-pressed", String(enabled));
+  $("scoreSelectBar").textContent = !enabled ? msg("Elegir compases") :
+    start === undefined ? msg("Toca el inicio") : msg("Toca el final");
+}
+
+$("scoreSelectBar").addEventListener("click", () => {
+  if (!activeScore || mode !== "practice") return;
+  if (!pickingBar) {
+    engine?.pause();
+    setOptionsOpen(false);
+  }
+  setBarPicker(!pickingBar);
+});
+$("scoreDisplay").addEventListener("change", () => setBarPicker(false));
+$("scoreDisplay").addEventListener("change", saveScoreSettings);
+window.addEventListener("pagehide", saveScoreSettings);
+navigation.viewer?.onPick((index, id) => {
+  if (!activeScore || !engine) return;
+  if (editingNote && id) {
+    const sources = activeScore.sources.get(id);
+    if (!sources) return;
+    const visit = activeScore.attacks.get(editingNote.id)?.visitIndex ?? 0;
+    const target = sources.find(source => activeScore!.attacks.get(source)!.visitIndex >= visit) ?? sources.at(-1)!;
+    const option = editorNotes.findIndex(n => n.sourceId === target);
+    if (option < 0) {
+      fingeringMessage(msg("Selecciona la voz de esta nota y comprueba el rango del teclado."));
+      return;
+    }
+    els.fingeringNote.selectedIndex = option;
+    selectFingeringNote();
+    return;
+  }
+  if (!pickingBar || mode !== "practice") return;
+  const current = firstVisit ?? visitAt(activeScore.score, engine.getSnapshot().time);
+  const visit = activeScore.visitFor(index, current);
+  const complete = firstVisit !== undefined;
+  practiceSection.selectVisits(firstVisit ?? visit, visit, $<HTMLSelectElement>("practiceScope").value === "repeat");
+  setBarPicker(!complete, complete ? undefined : visit);
+  rebuildEngine();
+  if (complete) {
+    selectOptionsPanel("practiceSection");
+    setOptionsOpen(true);
+  }
 });
 
 document.addEventListener("visibilitychange", () => {
@@ -1696,6 +2006,11 @@ function passageTime(seconds: number): string {
 }
 
 function passageLabel({ from, to }: { from: number; to: number }): string {
+  if (activeScore) {
+    const { score } = activeScore;
+    const first = visitAt(score, from), last = visitAt(score, to);
+    return visitLabel(score, first) + (last === first ? "" : " – " + visitLabel(score, last));
+  }
   return from === to ? passageTime(from) : `${passageTime(from)} – ${passageTime(to)}`;
 }
 
@@ -1892,7 +2207,8 @@ function updatePanel(snap: EngineSnapshot | null): void {
   }
   enterFullscreen.disabled = Boolean(calibration) || mic.calibrating || (inputMode === "mic" && !mic.active);
   if (!els.practiceReport.hidden) els.playAgain.disabled = enterFullscreen.disabled || Boolean(editingNote);
-  els.play.disabled = !engine || state === "finished" || Boolean(editingNote) || mic.calibrating ||
+  els.play.disabled = !engine || (!!activeScore && mode === "practice" && !engine.totalNotes) ||
+    state === "finished" || Boolean(editingNote) || mic.calibrating ||
     (inputMode === "mic" && !mic.active);
 }
 
@@ -1927,6 +2243,7 @@ language.addEventListener("change", () => {
   const saved = setLanguage(language.value === "en" ? "en" : "es", true);
   renderPage();
   navigation.renderLanguage();
+  setBarPicker(pickingBar, firstVisit);
   pianoSettings.render();
   renderKeysSelect();
   renderSongInfo();
@@ -1978,13 +2295,20 @@ function syncAudio(snap: EngineSnapshot): void {
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
-  if (!navigation.inMidi()) return;
+  if (!navigation.inSession()) return;
   engine?.update();
   const snap = engine?.getSnapshot() ?? null;
   if (snap) syncAudio(snap);
+  if (activeScore && snap) navigation.viewer?.follow(snap);
+  if (activeScore && mode === "listen" && snap && (snap.state === "running" || snap.state === "finished") &&
+    now - lastListenSave >= 2000) {
+    lastListenSave = now;
+    saveScoreSettings();
+  }
+  stage.keyboardOnly = document.body.dataset.scoreDisplay === "sheet";
   updateCountIn(snap);
   for (const [midi, until] of wrongUntil) if (until <= now) wrongUntil.delete(midi);
-  const visibleFingerings = mode === "practice" && (editingNote || els.showFingering.checked) ? fingerings : null;
+  const visibleFingerings = (mode === "practice" || activeScore) && (editingNote || els.showFingering.checked) ? fingerings : null;
   stage.render(snap, pressed, wrongUntil, now, visibleFingerings, editingNote);
   updatePanel(snap);
 }

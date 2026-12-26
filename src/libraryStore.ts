@@ -2,6 +2,8 @@ import type { Progress } from "./practiceProgress";
 import type { PassageLog } from "./passageLog";
 
 export interface SongInfo {
+  /** Las copias anteriores al roadmap 5 no incluyen formato y son MIDI. */
+  format?: "midi" | "musicxml" | "mxl";
   id: string;
   name: string;
   fileName: string;
@@ -12,6 +14,10 @@ export interface SongInfo {
 export interface LibrarySong extends SongInfo {
   data: ArrayBuffer;
 }
+
+export type CurrentSong = SongInfo & { data: File | ArrayBuffer };
+export const formatLabel = (song: SongInfo) =>
+  song.format === "mxl" ? "MXL" : song.format === "musicxml" ? "MusicXML" : "MIDI";
 
 export interface Session {
   id: string;
@@ -58,9 +64,10 @@ export function saveSession(session: Session) {
   return transaction(["sessions"], "readwrite", tx => tx.objectStore("sessions").put(session, session.id));
 }
 
-export function saveSong({ data, ...info }: LibrarySong) {
+export async function saveSong({ data, ...info }: CurrentSong) {
+  const bytes = data instanceof ArrayBuffer ? data : await data.arrayBuffer();
   return transaction(["songs", "files"], "readwrite", tx => {
-    tx.objectStore("files").put(data, info.id);
+    tx.objectStore("files").put(bytes, info.id);
     return tx.objectStore("songs").put(info, info.id);
   });
 }

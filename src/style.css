@@ -734,6 +734,8 @@ input[type="range"] {
 .start-view .btn { min-height: 44px; }
 #scoreStatus[data-state="error"] { color: #ffa59f; }
 #scoreBack { margin-left: 6px; }
+#scoreOffline { color: var(--muted); font-size: 13px; text-align: center; }
+#scoreOffline[data-ready="true"] { color: var(--accent); }
 #scoreView.has-score {
   width: min(100%, 1340px);
   flex: 1;
@@ -783,6 +785,7 @@ input[type="range"] {
 #scoreMetadata p { margin: 4px auto; max-width: none; font-size: 14px; }
 #scoreNotice { justify-content: center; padding: 12px; }
 #scoreViewport {
+  position: relative;
   flex: 1 0 150px;
   overflow: auto;
   overflow-anchor: none;
@@ -796,6 +799,47 @@ input[type="range"] {
 }
 #scoreViewport:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #scorePaper svg { display: block; }
+#scoreCursor {
+  position: absolute;
+  width: 3px;
+  background: #087d9c;
+  box-shadow: 0 0 0 2px #00a7d12e;
+  pointer-events: none;
+}
+#scorePaper [data-playing="pending"] { fill: #c45200 !important; }
+#scorePaper [data-playing="matched"] { fill: #00804c !important; }
+#scorePaper [data-playing="playing"] { fill: #006db3 !important; }
+#scorePaper [data-shift] { stroke: #923bc7 !important; stroke-width: 1.6px; }
+#scorePaper [data-shift="omitted"] { fill: #ca2d37 !important; stroke: #ca2d37 !important; }
+#scoreDisplay { min-height: 44px; max-width: 100%; }
+#scoreLocation { flex: 1 1 auto; color: var(--accent); font-variant-numeric: tabular-nums; }
+body:not([data-score-display]) :is(#scoreLocation, #scoreSectionHint, #scoreFingerHint),
+[data-score-display] :is(#songInfo, #enterFullscreen, #demo, #openMidi, #midiFingerHint),
+[data-score-display="falling"] :is(#scoreViewport, .score-zoom, #scoreNotice, #scoreSelectBar) { display: none; }
+#scoreSelectBar[aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
+#scorePaper [data-editing] { fill: #006db3 !important; stroke: #006db3 !important; }
+#scoreViewport.picking, #scoreViewport.editing [data-written-id] { cursor: pointer; }
+#scoreMarks { pointer-events: none; position: absolute; inset: 0; }
+#scoreMarks span {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  color: white;
+  background: #143e68;
+  font: 700 12px/1 system-ui, sans-serif;
+}
+#scoreMarks [data-hand="left"] { background: #67299b; }
+#scoreViewport.editing #scoreMarks span { pointer-events: auto; cursor: pointer; }
+#scoreMarks i { position: absolute; background: #2694bb17; border-inline: 1px solid #2694bb70; }
+#scoreHands { flex-basis: 100%; }
+#tracks .voice { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; }
+#tracks .voice .chip { overflow-wrap: anywhere; white-space: normal; }
+[data-score-display] #scoreView.has-score { min-height: min-content; padding-bottom: 0; }
+[data-score-display] #scoreViewport { min-height: 220px; }
+[data-score-display="falling"] #scoreView.has-score { flex: none; }
+[data-score-display="sheet"] #stageView { flex: 0 0 clamp(84px, 13vh, 136px); min-height: 0; }
+[data-score-display="both"] #stageView { flex: 0.65; min-height: 190px; }
 @media (max-width: 620px), (max-height: 500px) {
   #scoreView.has-score { padding: 6px 8px; gap: 5px; }
   .has-score .btn { padding-inline: 8px; font-size: 14px; }

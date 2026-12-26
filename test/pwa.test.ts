@@ -138,7 +138,7 @@ function makeCaches() {
   };
 }
 
-function loadSw(opts: { scope?: string; files?: PrecacheFile[]; network?: (url: string) => Promise<FakeResponse>; instantTimers?: boolean } = {}) {
+function loadSw(opts: { scope?: string; files?: PrecacheFile[]; scores?: string[]; network?: (url: string) => Promise<FakeResponse>; instantTimers?: boolean } = {}) {
   const scope = opts.scope ?? "https://app.test/";
   const files = opts.files ?? [
     { path: "index.html", content: "<html>" },
@@ -146,7 +146,7 @@ function loadSw(opts: { scope?: string; files?: PrecacheFile[]; network?: (url: 
     { path: "icons/icon-192.png", content: "png" },
   ];
   const origin = new URL(scope).origin;
-  const code = buildServiceWorker(TEMPLATE, files);
+  const code = buildServiceWorker(TEMPLATE, files, opts.scores);
   const caches = makeCaches();
   const listeners = new Map<string, (e: any) => void>();
   const log = { fetched: [] as string[], skipWaiting: 0, claimed: 0, fetchOptions: [] as unknown[] };
@@ -182,8 +182,37 @@ function loadSw(opts: { scope?: string; files?: PrecacheFile[]; network?: (url: 
     return out;
   };
   const appCacheName = [...caches.store.keys()][0];
-  return { caches, log, lifecycle, request, scope, appCacheName, version: versionOf(files) };
+  const prepare = async () => {
+    let work: Promise<void> | undefined;
+    let ready: boolean | undefined;
+    listeners.get("message")!({ data: "prepare-scores", ports: [{ postMessage(value: boolean) { ready = value; } }],
+      waitUntil(task: Promise<void>) { work = task; } });
+    await work;
+    return ready;
+  };
+  return { caches, log, lifecycle, request, prepare, scope, appCacheName, version: versionOf(files) };
 }
+
+it("la preparación de partitura conserva módulos válidos y reintenta solo los incompletos", async () => {
+  const scores = ["assets/engraving.js", "assets/mxl.js"];
+  let attempt = 0;
+  const sw = loadSw({
+    files: ["index.html", ...scores].map(path => ({ path, content: path })), scores,
+    network: async url => {
+      if (url.endsWith("mxl.js")) attempt++;
+      const type = url.endsWith("mxl.js") && attempt === 2 ? "text/html" : "text/javascript";
+      return { ...res(attempt === 1 ? 206 : 200), headers: { get: () => type } };
+    },
+  });
+  await sw.lifecycle("install");
+  assert.deepEqual(sw.log.fetched, [sw.scope]);
+  assert.equal(await sw.prepare(), false);
+  assert.equal(await sw.prepare(), false);
+  assert.equal(await sw.prepare(), true);
+  assert.equal(await sw.prepare(), true);
+  assert.equal(sw.log.fetched.filter(u => u.endsWith("engraving.js")).length, 1);
+  assert.equal(attempt, 3);
+});
 
 describe("service worker: instalaci\u00f3n y actualizaci\u00f3n", () => {
   it("al instalar guarda todos los archivos de la app en una cach\u00e9 con la versi\u00f3n, sin usar la cach\u00e9 HTTP", async () => {

@@ -1,5 +1,5 @@
 import { locale, msg, noteCount, songTitle } from "./i18n";
-import { transaction, saveSong, removeSong, type SongInfo, type LibrarySong, type Session } from "./libraryStore";
+import { transaction, saveSong, removeSong, formatLabel, type SongInfo, type CurrentSong, type Session } from "./libraryStore";
 import { setupDataPanel } from "./dataPanel";
 import { historyFor, practiceTime, sessionDetails } from "./history";
 import { errorLabels } from "./passageReview";
@@ -11,7 +11,7 @@ const labels = {
   get repeat() { return msg("Repetición"); },
 };
 
-export function setupLibrary(pause: () => void, current: () => LibrarySong | null, load: (file: File) => Promise<boolean>,
+export function setupLibrary(pause: () => void, current: () => CurrentSong | null, load: (file: File, info: SongInfo) => Promise<boolean>,
   changed: (fingers: string[], points: string[]) => void) {
   const data = setupDataPanel(current, changed);
   const dialog = document.querySelector<HTMLDialogElement>("#library")!;
@@ -88,7 +88,7 @@ export function setupLibrary(pause: () => void, current: () => LibrarySong | nul
     songFilter.onchange = period.onchange = null;
     clear.hidden = save.hidden = true;
     if (view === "data") {
-      hint.textContent = msg("El respaldo incluye los MIDI guardados, el historial, las digitaciones y los puntos de continuación. La calibración se queda en este dispositivo.");
+      hint.textContent = msg("El respaldo incluye las obras guardadas, el historial, las digitaciones y los puntos de continuación. La calibración se queda en este dispositivo.");
       return data.open();
     }
     status.textContent = msg("Cargando…");
@@ -105,7 +105,7 @@ export function setupLibrary(pause: () => void, current: () => LibrarySong | nul
         const data = await transaction(["files"], "readonly", tx => tx.objectStore("files").get(song.id));
         if (version !== revision || !dialog.open) return;
         if (!(data instanceof ArrayBuffer)) throw new Error(msg("MIDI ausente"));
-        if (await load(new File([data], song.fileName))) dialog.close();
+        if (await load(new File([data], song.fileName), song)) dialog.close();
         else status.textContent = msg("No se pudo leer la copia. Abre de nuevo el archivo original.");
       });
     }
@@ -166,11 +166,12 @@ export function setupLibrary(pause: () => void, current: () => LibrarySong | nul
       return;
     }
     const file = current();
+    save.textContent = file && formatLabel(file) !== "MIDI" ? msg("Guardar partitura actual") : msg("Guardar MIDI actual");
     save.hidden = !file || songs.some(s => s.id === file.id);
     if (file && !save.hidden) hint.textContent = file.fileName + " · " + hint.textContent;
-    if (!file && !songs.length) status.textContent = msg("Abre un archivo con «Abrir mi MIDI» y vuelve aquí para guardarlo.");
+    if (!file && !songs.length) status.textContent = msg("Abre una obra y vuelve aquí para guardarla.");
     for (const song of songs.sort((a, b) => b.savedAt - a.savedAt)) {
-      const actions = row(song.name, song.fileName + " · " + noteCount(song.notes));
+      const actions = row(song.name, formatLabel(song) + " · " + song.fileName + " · " + noteCount(song.notes));
       addOpen(actions, song);
       action(actions, msg("Quitar"), async () => {
         if (!confirm(msg("¿Quitar «{0}» de la biblioteca? Se conservarán el historial y la digitación.", song.name))) return;

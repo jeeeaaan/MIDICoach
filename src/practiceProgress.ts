@@ -8,7 +8,7 @@ export interface Progress {
   mode: "self" | "rhythm";
   rhythm?: RhythmTotals;
   tracks: number[];
-  section: { from: number; to: number } | null;
+  section: { from: number; to: number; visits?: [number, number] } | null;
   countIn: boolean;
   range: KeyRange | null;
   rate: number | null;
@@ -130,11 +130,14 @@ export function parseProgress(p: Progress, totals: { laps: number; wrong: number
   const mic = p.input === "mic" || p.input === "micSequential";
   if (mic ? ![20, 35, 45].includes(p.tolerance ?? 0) : p.tolerance !== null) return null;
   const s = p.section;
+  const visits = s?.visits;
+  if (visits !== undefined && (!Array.isArray(visits) || visits.length !== 2 ||
+    !visits.every(count) || visits[0] > visits[1] || visits[1] >= 10000)) return null;
   if (hasSection ? !s || !Number.isFinite(s.from) || !Number.isFinite(s.to) || s.from < 0 || s.to < s.from
     : s !== null) return null;
   return {
     mode: p.mode, ...(t && { rhythm: { onTime: t.onTime, early: t.early, late: t.late, missed: t.missed } }),
-    tracks: [...p.tracks].sort((a, b) => a - b), section: s && { from: s.from, to: s.to },
+    tracks: [...p.tracks].sort((a, b) => a - b), section: s && { from: s.from, to: s.to, ...(visits && { visits }) },
     countIn: p.countIn, range: p.range && { lo: p.range.lo, hi: p.range.hi }, rate: p.rate,
     input: p.input, tolerance: p.tolerance, elapsedMs: p.elapsedMs, lapErrors: p.lapErrors,
   };

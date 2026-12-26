@@ -91,7 +91,7 @@ async function runChecks() {
   // La aplicación pausa el reloj al perder visibilidad y necesita cuadros para dibujar.
   await send("Emulation.setFocusEmulationEnabled", { enabled: true });
 
-  if (process.argv.includes("--upgrade")) {
+  if (process.argv.includes("--upgrade") || process.argv.includes("--scores")) {
     const { verifyUpgrade } = await import("./upgrade-checks.mjs");
     await verifyUpgrade({ root: ROOT, send, evaluate, navigate, waitFor, check });
     check("Sin excepciones de JavaScript al actualizar y restaurar", !exceptions.length, exceptions.join(" | "));
